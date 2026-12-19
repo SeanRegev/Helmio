@@ -2,3 +2,6 @@
 # keep them LF on every platform, also on Windows checkouts with core.autocrlf.
 tests/fixtures/prompts/*.txt text eol=lf
 tests/fixtures/codex/*.txt text eol=lf
+
+# The test PDF has byte offsets inside it: never convert its line ends.
+tests/fixtures/papers/*.pdf binary
