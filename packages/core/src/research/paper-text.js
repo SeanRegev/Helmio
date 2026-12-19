@@ -127,7 +127,11 @@ function decodeEntities(s) {
 }
 
 const BLOCK = new Set(['p', 'div', 'br', 'li', 'ul', 'ol', 'tr', 'table', 'section', 'article', 'figure', 'figcaption', 'blockquote', 'pre', 'hr', 'dd', 'dt', 'dl']);
-const SKIP = new Set(['head', 'script', 'style', 'noscript', 'template']);
+// Tags inside a line of text: they add nothing, so un<b>able</b> is unable. Every other tag gives a space.
+const INLINE = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'big', 'cite', 'code', 'data', 'del', 'dfn', 'em', 'font', 'i', 'ins', 'kbd', 'mark', 'nobr', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'time', 'tt', 'u', 'var', 'wbr']);
+const SKIP = new Set(['head', 'script', 'style', 'noscript', 'template', 'annotation', 'annotation-xml']);
+// MathML: what to put before the child with that number of these tags.
+const MATH_MARK = { msup: ['', '^'], mover: ['', '^'], msub: ['', '_'], munder: ['', '_'], msubsup: ['', '_', '^'], mfrac: ['', '/'] };
 
 /**
  * Text of an HTML page. HTML has no pages: it is split at headings into parts of at most 6,000
@@ -144,6 +148,25 @@ function htmlToPages(html) {
   const n = src.length;
   /** @type {string[]} */
   const pieces = [];
+  /** @type {{ name: string, kids: number }[]} */
+  const math = []; // the open MathML elements
+  let glue = false; // right after a ^ _ / of a formula: no white space from tags
+  /** @param {string} p */
+  const add = (p) => {
+    if (glue) {
+      if (/^[ \t\n\r]*$/.test(p)) return;
+      p = p.replace(/^[ \t\n\r]+/, '');
+      glue = false;
+    }
+    pieces.push(p);
+  };
+  /** @param {string} m */
+  const addMark = (m) => {
+    while (pieces.length && /^[ \t\n\r]*$/.test(pieces[pieces.length - 1])) pieces.pop();
+    if (pieces.length) pieces[pieces.length - 1] = pieces[pieces.length - 1].replace(/[ \t\n\r]+$/, '');
+    pieces.push(m);
+    glue = true;
+  };
   let gt = -2; // the next '>' at or after the scan position, searched for at most once per position
   let i = 0;
   let textFrom = 0;
@@ -154,7 +177,7 @@ function htmlToPages(html) {
     if (!((c1 >= 97 && c1 <= 122) || c1 === 47 || c1 === 33 || c1 === 63)) { i = lt + 1; continue; } // a lone "<" is text
     i = lt;
     if (lower.startsWith('<!--', i)) {
-      pieces.push(src.slice(textFrom, lt)); // a comment adds nothing
+      add(src.slice(textFrom, lt)); // a comment adds nothing
       const end = src.indexOf('-->', i + 4);
       i = end === -1 ? n : end + 3;
       textFrom = i;
@@ -164,12 +187,12 @@ function htmlToPages(html) {
     const closing = src[j] === '/';
     if (closing) j++;
     const nameStart = j;
-    while (j < n) { const c = lower.charCodeAt(j); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) j++; else break; }
+    while (j < n) { const c = lower.charCodeAt(j); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 45) j++; else break; }
     const name = lower.slice(nameStart, j);
     const declaration = src[i + 1] === '!' || src[i + 1] === '?'; // <!doctype ...>, <?xml ...?>
     if (declaration) j = i + 2;
     else if (!name || name.charCodeAt(0) < 97) { i = lt + 1; continue; }
-    pieces.push(src.slice(textFrom, lt));
+    add(src.slice(textFrom, lt));
     if (gt < j) { gt = src.indexOf('>', j); if (gt === -1) gt = Infinity; }
     if (gt === Infinity) { i = n; textFrom = n; break; } // an unclosed tag swallows the rest
     i = gt + 1;
@@ -179,16 +202,28 @@ function htmlToPages(html) {
       if (end === -1) { i = n; textFrom = n; break; }
       i = end;
       textFrom = end; // the closing tag is read next as an ordinary tag
-      pieces.push(' ');
+      add(' ');
       continue;
     }
-    if (declaration) pieces.push(' ');
-    else if (/^h[1-6]$/.test(name)) pieces.push(closing ? '\n' : BREAK);
+    if (!declaration && math.length < 10000) {
+      if (!closing) {
+        const parent = math[math.length - 1];
+        if (parent) { const m = /** @type {Record<string, string[]>} */ (MATH_MARK)[parent.name]?.[parent.kids++]; if (m) addMark(m); }
+        if ((name === 'math' || parent) && src.charCodeAt(gt - 1) !== 47) math.push({ name, kids: 0 });
+      } else if (math.length) {
+        let d = math.length - 1;
+        while (d >= 0 && math[d].name !== name && math.length - d <= 16) d--;
+        if (d >= 0 && math[d].name === name) math.length = d;
+      }
+    }
+    if (declaration) add(' ');
+    else if (/^h[1-6]$/.test(name)) add(closing ? '\n' : BREAK);
     else if (name === 'sup' || name === 'sub') {
       // 10<sup>5</sup> is 10^5; a letter or digit right after the closing tag would run into it
-      if (!closing) pieces.push(name === 'sup' ? '^' : '_');
-      else if (/[\p{L}\p{N}]/u.test(src[i] || '')) pieces.push(' ');
-    } else if (BLOCK.has(name)) pieces.push('\n'); // every other tag adds nothing: un<b>able</b> is unable
+      if (!closing) addMark(name === 'sup' ? '^' : '_');
+      else if (/[\p{L}\p{N}]/u.test(src[i] || '')) add(' ');
+    } else if (BLOCK.has(name)) add('\n');
+    else if (!INLINE.has(name)) add(' '); // table cells, formula parts and the like are separate
   }
   if (textFrom < n) pieces.push(src.slice(textFrom));
   const text = decodeEntities(pieces.join(''));

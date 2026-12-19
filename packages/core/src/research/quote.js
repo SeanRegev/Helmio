@@ -135,7 +135,7 @@ function infoOf(cp) {
     else if (!(
       (cp >= 0xfb00 && cp <= 0xfb06) || (cp >= 0xfb13 && cp <= 0xfb17) || cp === 0x132 || cp === 0x133
       || (cp >= 0xfb50 && cp <= 0xfdff) || (cp >= 0xfe70 && cp <= 0xfeff) || (cp >= 0xff00 && cp <= 0xffef)
-      || (cp >= 0x1d400 && cp <= 0x1d7ff) || cp === 0x2026 || /\s/u.test(ch)
+      || (cp >= 0x1d400 && cp <= 0x1d7ff) || cp === 0x2026 || cp === 0xb5 || /\s/u.test(ch)
     )) before = COMPAT;
   }
   info = { before, becomesMark: /^\p{M}/u.test(nk), length: nk.length };
@@ -209,6 +209,32 @@ function prepare(texts) {
   for (let i = 0; i < n; i++) { prevBase[i] = last; if (kinds[i] !== MARK && kinds[i] !== IGN) last = i; }
   last = n;
   for (let i = n - 1; i >= 0; i--) { nextBase[i] = last; if (kinds[i] !== MARK && kinds[i] !== IGN) last = i; }
+  // Once, for every position: the next character that is not white space or dropped, and how many line breaks
+  // and plain spaces lie before it. Every look-ahead below is a lookup in these, so the pass stays linear.
+  const nextVis = new Int32Array(n);
+  const lineBreaks = new Int32Array(n + 1);
+  const plainSpaces = new Int32Array(n + 1);
+  last = n;
+  for (let i = n - 1; i >= 0; i--) { nextVis[i] = last; if (kinds[i] !== SPACE && kinds[i] !== IGN) last = i; }
+  for (let i = 0; i < n; i++) {
+    lineBreaks[i + 1] = lineBreaks[i] + (LINE_BREAK.has(cps[i]) ? 1 : 0);
+    plainSpaces[i + 1] = plainSpaces[i] + (kinds[i] === SPACE && !LINE_BREAK.has(cps[i]) ? 1 : 0);
+  }
+  /** Does the white space from i to j contain a line break? @param {number} from @param {number} to */
+  const hasBreak = (from, to) => lineBreaks[to] - lineBreaks[from] > 0;
+  /** Only line breaks (no plain space) from `from` to `to`? @param {number} from @param {number} to */
+  const onlyBreaks = (from, to) => plainSpaces[to] - plainSpaces[from] === 0 && hasBreak(from, to);
+  /** Where the run of white space and dropped characters that position i is in starts. */
+  const runStart = new Int32Array(n);
+  for (let i = 0; i < n; i++) runStart[i] = (kinds[i] === SPACE || kinds[i] === IGN) && i > 0 && (kinds[i - 1] === SPACE || kinds[i - 1] === IGN) ? runStart[i - 1] : i;
+  /** Is the white space run that starts at `st` one that is ignored (a line break in a script without spaces)? @param {number} st */
+  const ignoredBreak = (st) => {
+    const e = nextVis[st];
+    const p = prevBase[st];
+    const both = p >= 0 && e < n && hasBreak(st, e) && isSpaceless(cps[p]) && isSpaceless(cps[e]) && kinds[p] === LETTER && kinds[e] === LETTER;
+    const beside = st > 0 && e < n && onlyBreaks(st, e) && (isSpaceless(cps[st - 1]) || isSpaceless(cps[e]));
+    return both || beside;
+  };
   // Letters in a row (marks do not break the row): a hyphen is ignored only between rows of two or more.
   const rowBefore = new Int32Array(n);
   const rowAfter = new Int32Array(n);
@@ -222,7 +248,7 @@ function prepare(texts) {
   const touchL = new Uint8Array(n);
   const touchR = new Uint8Array(n);
   /** @param {number} j */
-  const safeNeighbour = (j) => j < 0 || j >= n || kinds[j] === SPACE || kinds[j] === EMDASH || OPEN_BRACKETS.has(cps[j]) || CLOSE_BRACKETS.has(cps[j]);
+  const safeNeighbour = (j) => j < 0 || j >= n || (kinds[j] === SPACE && !ignoredBreak(runStart[j])) || kinds[j] === EMDASH || OPEN_BRACKETS.has(cps[j]) || CLOSE_BRACKETS.has(cps[j]);
   let c = 0;
   for (let i = 0; i < n; i++) {
     leftC[i] = c;
@@ -286,8 +312,6 @@ function prepare(texts) {
     if (len > 0) flags[len - 1] |= BAD_END;
     noStart = true;
   };
-  /** Does the white space from i to j contain a line break? @param {number} from @param {number} to */
-  const hasBreak = (from, to) => { for (let k = from; k < to; k++) if (LINE_BREAK.has(cps[k])) return true; return false; };
 
   for (let i = 0; i < n; i++) {
     while (page < pageCp.length && pageCp[page] <= i) { pageAt.push(len); page++; }
@@ -298,8 +322,7 @@ function prepare(texts) {
       const q = nextBase[i];
       // soft hyphen and a line break between two letters join the word
       if (cp === 0xad && p >= 0 && kinds[p] === LETTER) {
-        let j = i + 1;
-        while (j < n && (kinds[j] === SPACE || kinds[j] === IGN)) j++;
+        const j = nextVis[i];
         if (j < n && kinds[j] === LETTER && hasBreak(i + 1, j)) { cutByHyphen(); i = j - 1; continue; }
       }
       // between two digits, even an ignored character leaves a mark
@@ -307,11 +330,10 @@ function prepare(texts) {
       continue;
     }
     if (k === SPACE) {
-      let j = i;
-      while (j < n && (kinds[j] === SPACE || kinds[j] === IGN)) j++;
-      const p = prevBase[i];
-      // a line break between two characters of a script without spaces is ignored
-      if (!(p >= 0 && j < n && hasBreak(i, j) && isSpaceless(cps[p]) && isSpaceless(cps[j]) && kinds[p] === LETTER && kinds[j] === LETTER)) emitSpace(i);
+      const j = nextVis[i];
+      // a line break between two characters of a script without spaces is ignored; so is one that is the only
+      // white space between such a character and any character next to it (its punctuation, Latin, digits)
+      if (!ignoredBreak(i)) emitSpace(i);
       i = j - 1;
       continue;
     }
@@ -330,8 +352,7 @@ function prepare(texts) {
       const p = prevBase[i];
       const q = nextBase[i];
       const letterBefore = p >= 0 && kinds[p] === LETTER;
-      let j = i + 1;
-      while (j < n && (kinds[j] === SPACE || kinds[j] === IGN)) j++;
+      const j = nextVis[i];
       const broke = j > i + 1 && hasBreak(i + 1, j);
       // between two words of two letters or more, a hyphen or en dash is ignored, with or without a line break
       if (HYPHENS.has(cp) && letterBefore && rowBefore[p] >= 2) {
@@ -339,8 +360,10 @@ function prepare(texts) {
         if (broke && j < n && kinds[j] === LETTER && rowAfter[j] >= 2) { cutByHyphen(); i = j - 1; continue; }
       }
       emit('-', i, i);
-      // a hyphen and a line break between a letter and a digit is the hyphen alone: GPT-\n4
-      if (HYPHENS.has(cp) && letterBefore && broke && j < n && kinds[j] === DIGIT) i = j - 1;
+      // a hyphen and a line break next to a digit or a single letter is the hyphen alone: GPT-\n4, k-\nmeans, 3-\n5
+      if (HYPHENS.has(cp) && broke && j < n) {
+        if ((p >= 0 && (kinds[p] === DIGIT || (kinds[p] === LETTER && rowBefore[p] === 1))) || kinds[j] === DIGIT || (kinds[j] === LETTER && rowAfter[j] === 1)) i = j - 1;
+      }
       continue;
     }
     if (k === LETTER) { emit(String.fromCodePoint(cp).toLowerCase(), i, i); continue; }
@@ -411,6 +434,11 @@ const isCurrencyCp = (cp) => /\p{Sc}/u.test(String.fromCodePoint(cp));
 /** @param {number} cp */
 const isQuoteCp = (cp) => DROP_AS.has(cp) && !SENTENCE_PUNCT.has(cp);
 
+/** The code's own marks, and the raised and lowered marks of the text. @param {number} cp */
+const isCodeMark = (cp) => (cp >= 0xe010 && cp <= 0xe014) || cp === 0x5e || cp === 0x5f;
+const CJK_NUMBER_WORDS = new Set([...'\u4e07\u5104\u4ebf\u5343\u767e\u5341\u5146'].map((c) => /** @type {number} */ (c.codePointAt(0))));
+const LOOK = 64; // how far a look-behind or look-ahead goes over white space and dropped characters
+
 /**
  * May a match from unit `at`, `m` units long, start and end there? The page must have a safe place there:
  * list of safe places, everything else is refused.
@@ -426,34 +454,46 @@ function edgesOk(t, at, m) {
  * @param {Int32Array} cps @param {Uint8Array} kinds @param {number} first index of the first character of the match
  */
 function startOk(cps, kinds, first) {
-  /** @param {number} i */
-  const before = (i) => { let j = i - 1; while (j >= 0 && kinds[j] === IGN) j--; return j; };
+  const n = kinds.length;
   const cF = cps[first];
   const kF = kinds[first];
-  const p = before(first);
+  // the nearest character before that is not dropped; -2 when too far (refuse)
+  let p = first - 1;
+  for (let steps = 0; p >= 0 && kinds[p] === IGN; p--) if (++steps > LOOK) return false;
   if (p < 0) return true;
   const cp = cps[p];
   const kp = kinds[p];
-  if ((isSpaceless(cF) || isSpaceless(cp)) && (kp === LETTER || kp === MARK || kp === DIGIT)) return true;
-  /** Look at the visible character before white space and opening brackets, and judge it by what the match starts with. */
-  const through = () => {
+  if ((isSpaceless(cF) || isSpaceless(cp)) && (kp === LETTER || kp === MARK || kp === DIGIT)) {
+    // a number is not cut from its CJK number word (3万)
+    return !(kp === DIGIT && CJK_NUMBER_WORDS.has(cF));
+  }
+  // A number, currency sign, decimal point, bracket or quotation mark starts something that a sign before it
+  // would change: the visible character before it (through white space, opening brackets and quotation marks)
+  // may only be a letter, sentence punctuation, a closing bracket, an em dash with white space after it, or nothing.
+  const group = kF === DIGIT || isCurrencyCp(cF) || cF === 0x2e || cF === 0x2c || OPEN_BRACKETS.has(cF) || CLOSE_BRACKETS.has(cF) || isQuoteCp(cF);
+  /** @param {boolean} strictOther */
+  const through = (strictOther) => {
     let j = p;
-    let steps = 0;
-    while (j >= 0 && (kinds[j] === SPACE || kinds[j] === IGN || OPEN_BRACKETS.has(cps[j]))) {
-      if (++steps > 64) return false;
-      j--;
-    }
+    for (let steps = 0; j >= 0 && (kinds[j] === SPACE || kinds[j] === IGN || OPEN_BRACKETS.has(cps[j]) || (group && isQuoteCp(cps[j]))); j--) if (++steps > LOOK) return false;
     if (j < 0) return true;
     const v = cps[j];
+    const kv = kinds[j];
+    if (group) {
+      if (kv === LETTER || kv === MARK) return true;
+      if (SENTENCE_PUNCT.has(v) || CLOSE_BRACKETS.has(v)) return true;
+      return v === 0x2014 && j + 1 < n && kinds[j + 1] === SPACE;
+    }
     if (kF === LETTER) return v !== 0x2212;
-    return !(kinds[j] === DIGIT || isDashCp(v) || isMathSign(v));
+    return !strictOther || !(kv === DIGIT || isDashCp(v) || isMathSign(v));
   };
-  if (kp === SPACE || OPEN_BRACKETS.has(cp)) return through();
-  if (CLOSE_BRACKETS.has(cp) || cp === 0x2014) return true;
+  if (kp === SPACE || OPEN_BRACKETS.has(cp)) return through(true);
+  if (CLOSE_BRACKETS.has(cp) || cp === 0x2014) return group ? through(true) : true;
   if (isQuoteCp(cp)) {
     // a quotation mark that stands in a word (we're) is not a place to start
-    const pp = before(p);
-    return !(pp >= 0 && (kinds[pp] === LETTER || kinds[pp] === DIGIT || kinds[pp] === MARK));
+    let pp = p - 1;
+    for (let steps = 0; pp >= 0 && kinds[pp] === IGN; pp--) if (++steps > LOOK) return false;
+    if (pp >= 0 && (kinds[pp] === LETTER || kinds[pp] === DIGIT || kinds[pp] === MARK)) return false;
+    return group ? through(true) : true;
   }
   return false;
 }
@@ -463,32 +503,49 @@ function startOk(cps, kinds, first) {
  */
 function endOk(cps, kinds, last) {
   const n = kinds.length;
-  /** @param {number} i */
-  const after = (i) => { let j = i + 1; while (j < n && kinds[j] === IGN) j++; return j; };
   const cL = cps[last];
-  const q = after(last);
+  const kL = kinds[last];
+  let q = last + 1;
+  for (let steps = 0; q < n && kinds[q] === IGN; q++) if (++steps > LOOK) return false;
   if (q >= n) return true;
   const c = cps[q];
   const k = kinds[q];
-  if ((isSpaceless(cL) || isSpaceless(c)) && (k === LETTER || k === MARK || k === DIGIT)) return true;
+  if ((isSpaceless(cL) || isSpaceless(c)) && (k === LETTER || k === MARK || k === DIGIT)) {
+    return !(kL === DIGIT && CJK_NUMBER_WORDS.has(c));
+  }
+  /** The next visible character after white space and dropped characters; -1 when none, -2 when too far. @param {number} from */
+  const visible = (from) => {
+    let j = from;
+    for (let steps = 0; j < n && (kinds[j] === SPACE || kinds[j] === IGN); j++) if (++steps > LOOK) return -2;
+    return j < n ? j : -1;
+  };
   if (k === SPACE) {
-    if (kinds[last] !== DIGIT) return true;
-    let j = q;
-    let steps = 0;
-    while (j < n && (kinds[j] === SPACE || kinds[j] === IGN)) { if (++steps > 64) return false; j++; }
-    if (j >= n) return true;
+    const j = visible(q);
+    // a hyphen that joins the next line is not a place to end
+    if (j !== -2 && (cL === 0x2d || cL === 0x2010 || cL === 0x2011 || cL === 0x2013)) {
+      const end = j === -1 ? n : j;
+      for (let x = q; x < end; x++) if (LINE_BREAK.has(cps[x])) return false;
+    }
+    if (j === -2) return false;
+    if (j === -1) return true;
     const v = cps[j];
-    return !(kinds[j] === DIGIT || isDashCp(v) || isMathSign(v) || isCurrencyCp(v) || v === 0x25 || v === 0x2030 || v === 0x2031 || v === 0x66a);
+    if (kL === DIGIT) {
+      const kv = kinds[j];
+      return kv === LETTER || SENTENCE_PUNCT.has(v) || OPEN_BRACKETS.has(v) || CLOSE_BRACKETS.has(v) || isQuoteCp(v) || v === 0x2014;
+    }
+    if (kL === LETTER || kL === MARK) return !isCodeMark(v);
+    return true;
   }
   if (c === 0x2014) return true;
   if (SENTENCE_PUNCT.has(c) || CLOSE_BRACKETS.has(c) || isQuoteCp(c)) {
-    const f = after(q);
-    if (f < n && (kinds[f] === DIGIT)) return false;
+    let f = q + 1;
+    for (let steps = 0; f < n && kinds[f] === IGN; f++) if (++steps > LOOK) return false;
+    if (f < n && kinds[f] === DIGIT) return false;
     // an apostrophe in a word (model's) is not a place to end
     if (SINGLE_QUOTES.has(c) && f < n && (kinds[f] === LETTER || kinds[f] === MARK)) return false;
     return true;
   }
-  if ((c === 0x5b || c === 0x28) && kinds[last] === LETTER) return true;
+  if ((c === 0x5b || c === 0x28) && kL === LETTER) return true;
   return false;
 }
 

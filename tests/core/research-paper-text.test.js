@@ -463,11 +463,13 @@ test('a property: a piece of a sentence is found only when it starts and ends at
     const R = all[b];
     const lastL = L[L.length - 1];
     let startSafe;
+    const startsGroup = /^[\p{N}\p{Sc}.,(\[{)\]}"'\u201c]/u.test(T);
     if (/^\p{L}/u.test(T)) startSafe = lastL !== '\u2212';
+    else if (startsGroup) startSafe = /\p{L}/u.test(lastL) || '.,;:!?)]}'.includes(lastL) || L === '\u2014';
     else startSafe = !(digit.test(lastL) || dashOrSign.test(lastL));
     const lastE = E[E.length - 1];
     let endSafe = true;
-    if (digit.test(lastE)) endSafe = !(digit.test(R[0]) || dashOrSign.test(R[0]) || /[\p{Sc}%]/u.test(R[0]));
+    if (digit.test(lastE)) endSafe = /^[\p{L}.,;:!?()\[\]{}"'\u201c\u201d\u2014]/u.test(R[0]);
     const expected = startSafe && endSafe;
     const page = [all.join(' ')];
     assert.equal(found(page, quote), expected, `${JSON.stringify(quote)} in ${JSON.stringify(all.join(' '))}`);
@@ -511,9 +513,9 @@ test('round 2: no input makes the preparation slow', () => {
 test('a PDF with a raised and a lowered character reads 10^5 and x_i', async () => {
   const pages = await pdfToPages(fs.readFileSync(path.join(FIXTURES, 'script.pdf')));
   assert.equal(pages.length, 1);
-  assert.match(pages[0], /Value 10\^5 ?and x_i ?end of line\./);
-  assert.equal(found(pages, 'Value 10^5and x_i end of line.'), true);
-  assert.equal(found(pages, 'Value 105and xi end of line.'), false);
+  assert.match(pages[0], /Value 10\^5 and x_i end of line\./);
+  assert.equal(found(pages, 'Value 10^5 and x_i end of line.'), true);
+  assert.equal(found(pages, 'Value 105 and xi end of line.'), false);
 });
 test('a child that blocks forever ends itself, from another thread', async () => {
   const { spawn } = require('node:child_process');
@@ -532,4 +534,119 @@ test('HTML round 2: comments and other tags add nothing, </sup> leaves a mark, e
   assert.match(j('<p>un<strike>able</strike> and un<nobr>able</nobr></p>'), /unable and unable/);
   assert.match(j('<p>x<sup>2</sup>y and x<sub>i</sub>j, then 10<sup>5</sup>.</p>'), /x\^2 y and x_i j, then 10\^5\./);
   assert.match(j('<p>&constructor; &__proto__; &toString; &amp;</p>'), /&constructor; &__proto__; &toString; &/);
+});
+
+// Round 3
+test('round 3: soft hyphens, zero-width characters, white space and hyphens in long runs stay linear', () => {
+  const cases = {
+    'a + 4M soft hyphens + 1': 'a' + '\u00ad'.repeat(4e6) + '1',
+    'a + 4M zero-width spaces + 1': 'a' + '\u200b'.repeat(4e6) + '1',
+    'a + 4M spaces + 1': 'a' + ' '.repeat(4e6) + '1',
+    'a + 4M hyphens + 1': 'a' + '-'.repeat(4e6) + '1',
+    'a + 4M hyphens and soft hyphens': 'a' + '-\u00ad'.repeat(2e6) + '1',
+    'a + 5,990 soft hyphens + 1 + newline, to 5M': ('a' + '\u00ad'.repeat(5990) + '1\n').repeat(Math.floor(5e6 / 5993)),
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const x = timed(() => findQuote([text], 'the quote is long enough to count'));
+    assert.ok(x.ms < 2000, `${name} took ${x.ms} ms`);
+    console.log(`  ${name}: ${x.ms} ms`);
+  }
+});
+test('round 3: HTML table cells are separate; formulas get ^ _ /; annotations are left out', () => {
+  const j = (h) => htmlToPages(h).join(' ');
+  assert.match(j('<table><tr><td>12</td><td>5</td></tr></table>'), /12 5/);
+  assert.match(j('<p>un<abbr>able</abbr> <nobr>to</nobr> <strike>learn</strike> <time>now</time> <q>x</q></p>'), /unable to learn now x/);
+  assert.match(j('<p>a<label>b</label>c <input>d</p>'), /a b c d/);
+  assert.match(j('<math><msup><mi>x</mi><mn>2</mn></msup></math>'), /\bx\^2\b/);
+  assert.match(j('<math><msub><mi>x</mi><mi>i</mi></msub></math>'), /\bx_i\b/);
+  assert.match(j('<math><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup></math>'), /\bx_i\^2\b/);
+  assert.match(j('<math><mover><mi>x</mi><mo>^</mo></mover><munder><mi>y</mi><mi>k</mi></munder></math>'), /x\^\^ ?y_k/);
+  assert.match(j('<math><mfrac><mi>a</mi><mi>b</mi></mfrac></math>'), /\ba\/b\b/);
+  assert.match(j('<math><mi>a</mi><mo>+</mo><mi>b</mi></math>'), /a \+ b/);
+  const t = j('<math><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x^{2} secret</annotation></semantics></math><p>after</p>');
+  assert.ok(!/secret|x\^\{2\}/.test(t) && /after/.test(t), t);
+  const t2 = j('<math><semantics><mi>x</mi><annotation-xml encoding="MathML-Content"><apply><power/>hidden</apply></annotation-xml></semantics></math><p>after</p>');
+  assert.ok(!/hidden/.test(t2) && /after/.test(t2), t2);
+});
+test('round 3: edges past white space are lists of safe neighbours', () => {
+  const lead = 'the total number of runs here was';
+  const E = [
+    // the match ends in a digit: only a letter, . , ; : ! ?, a bracket, a quotation mark, an em dash or the end may follow
+    [`${lead} 12 - and more words`, `${lead} 12`, false],
+    [`${lead} 12 $5 and more words`, `${lead} 12`, false],
+    [`${lead} 12 % and more words`, `${lead} 12`, false],
+    [`${lead} 12 = 3 and more words`, `${lead} 12`, false],
+    [`${lead} 12 < 3 and more words`, `${lead} 12`, false],
+    [`${lead} 12 \u00d7 3 and more words`, `${lead} 12`, false],
+    [`${lead} 12 /3 and more words`, `${lead} 12`, false],
+    [`${lead} 12 ^2 and more words`, `${lead} 12`, false],
+    [`${lead} 12 apples and more words`, `${lead} 12`, true],
+    [`${lead} 12 . And more words`, `${lead} 12`, true],
+    [`${lead} 12 , and more words`, `${lead} 12`, true],
+    [`${lead} 12 (see) and more words`, `${lead} 12`, true],
+    [`${lead} 12 [3] and more words`, `${lead} 12`, true],
+    [`${lead} 12 "x" and more words`, `${lead} 12`, true],
+    [`${lead} 12 \u2014 and more words`, `${lead} 12`, true],
+    [`${lead} 12`, `${lead} 12`, true],
+    // the match ends in a letter: anything but ^ _ a superscript, a subscript or the code's marks
+    [`${lead} x ^2 and more words`, `${lead} x`, false],
+    [`${lead} x _i and more words`, `${lead} x`, false],
+    [`${lead} x \u00b2 and more words`, `${lead} x`, false],
+    [`${lead} x \u2082 and more words`, `${lead} x`, false],
+    [`${lead} x = 3 and more words`, `${lead} x`, true],
+    [`${lead} x 3 and more words`, `${lead} x`, true],
+    [`${lead} x \u2212 3 and more words`, `${lead} x`, true],
+    // the match starts with a digit, currency, point, bracket or quotation mark
+    [`${lead} \u2014 3 apples in all the long time`, '3 apples in all the long time', true],
+    [`${lead}\u20143 apples in all the long time`, '3 apples in all the long time', false],
+    [`${lead} \u2212 3 apples in all the long time`, '3 apples in all the long time', false],
+    [`${lead} \u00d7 3 apples in all the long time`, '3 apples in all the long time', false],
+    [`${lead} = 3 apples in all the long time`, '3 apples in all the long time', false],
+    [`${lead} % 3 apples in all the long time`, '3 apples in all the long time', false],
+    [`${lead} $ 3 apples in all the long time`, '3 apples in all the long time', false],
+    [`${lead} 12 3 apples in all the long time`, '3 apples in all the long time', false],
+    [`${lead} a 3 apples in all the long time`, '3 apples in all the long time', true],
+    [`${lead} a. 3 apples in all the long time`, '3 apples in all the long time', true],
+    [`${lead} a) 3 apples in all the long time`, '3 apples in all the long time', true],
+    [`${lead} a: (3 apples in all the long time)`, '(3 apples in all the long time)', true],
+    [`${lead} \u2212 (3 apples in all the long time)`, '(3 apples in all the long time)', false],
+    [`${lead} \u2212 "3 apples in all the long time"`, '"3 apples in all the long time"', false],
+    [`${lead} a "3 apples in all the long time"`, '"3 apples in all the long time"', true],
+    [`${lead} $3 apples in all the long time`, '$3 apples in all the long time', true],
+    [`${lead} \u2212 $3 apples in all the long time`, '$3 apples in all the long time', false],
+    [`${lead} \u2212 .5 apples in all the long time`, '.5 apples in all the long time', false],
+    ['3 apples in all the long time', '3 apples in all the long time', true],
+    // starts with a letter: as in round 2
+    [`${lead} \u2212 x apples in all the long time`, 'x apples in all the long time', false],
+    [`${lead} - x apples in all the long time`, 'x apples in all the long time', true],
+  ];
+  for (const [page, quote, ok] of E) assert.ok(!/too short/.test(findQuote([page], quote).why), `too short: ${quote}`);
+  for (const [page, quote, ok] of E) assert.equal(found([page], quote), ok, `${JSON.stringify(quote)} in ${JSON.stringify(page)}`);
+});
+test('round 3: small rules', () => {
+  const zh = (s) => [s];
+  assert.equal(found(zh('\u6211\u4eec\u4f7f\u7528\u6a21\u578b\uff0c\n\u6743\u91cd\u88ab\u51bb\u7ed3\u5e76\u4e14\u4fdd\u6301\u4e0d\u53d8\u800c\u4e14\u53ea\u8bad\u7ec3\u5f88\u5c11\u7684\u53c2\u6570'), '\u6211\u4eec\u4f7f\u7528\u6a21\u578b\uff0c\u6743\u91cd\u88ab\u51bb\u7ed3\u5e76\u4e14\u4fdd\u6301\u4e0d\u53d8\u800c\u4e14\u53ea\u8bad\u7ec3\u5f88\u5c11\u7684\u53c2\u6570'), true);
+  assert.equal(found(zh('\u6211\u4eec\u90fd\u7528BERT\n\u6a21\u578b\u6765\u505a\u5404\u79cd\u5404\u6837\u4e0d\u540c\u7684\u5b9e\u9a8c\u5e76\u4e14\u5f97\u5230\u5f88\u597d\u7684\u7ed3\u679c'), '\u6211\u4eec\u90fd\u7528BERT\u6a21\u578b\u6765\u505a\u5404\u79cd\u5404\u6837\u4e0d\u540c\u7684\u5b9e\u9a8c\u5e76\u4e14\u5f97\u5230\u5f88\u597d\u7684\u7ed3\u679c'), true);
+  assert.equal(found(zh('\u6211\u4eec\u90fd\u7528BERT \u6a21\u578b\u6765\u505a\u5404\u79cd\u5404\u6837\u4e0d\u540c\u7684\u5b9e\u9a8c\u5e76\u4e14\u5f97\u5230\u5f88\u597d\u7684\u7ed3\u679c'), '\u6211\u4eec\u90fd\u7528BERT\u6a21\u578b\u6765\u505a\u5404\u79cd\u5404\u6837\u4e0d\u540c\u7684\u5b9e\u9a8c\u5e76\u4e14\u5f97\u5230\u5f88\u597d\u7684\u7ed3\u679c'), false);
+  for (const [a, b] of [['12-\nlayer', '12-layer'], ['4-\nbit', '4-bit'], ['T5-\nbase', 'T5-base'], ['k-\nmeans', 'k-means'], ['3\u2013\n5', '3-5']]) {
+    assert.equal(found([sent(a)], sent(b)), true, `${JSON.stringify(a)} = ${b}`);
+  }
+  assert.equal(found([sent('k-\nmeans')], sent('kmeans')), false);
+  assert.equal(found([sent('12-\nlayer')], sent('12layer')), false);
+  assert.equal(found(['in this paper we carefully study a 12-\nlayer model of the whole network'], 'in this paper we carefully study a 12-'), false);
+  assert.equal(found(['in this paper we carefully study a 12-layer model of the whole network'], 'in this paper we carefully study a 12-'), false);
+  const p = '\u4e3a\u4e86\u5b8c\u6210\u8fd9\u9879\u7814\u7a76\u6211\u4eec\u5728\u5b9e\u9a8c\u4e2d\u603b\u5171\u4f7f\u7528\u4e863\u4e07\u4e2a\u4e0d\u540c\u7684\u8bad\u7ec3\u6837\u672c';
+  assert.equal(found([p], '\u4e3a\u4e86\u5b8c\u6210\u8fd9\u9879\u7814\u7a76\u6211\u4eec\u5728\u5b9e\u9a8c\u4e2d\u603b\u5171\u4f7f\u7528\u4e863'), false);
+  assert.equal(found([p], '\u4e3a\u4e86\u5b8c\u6210\u8fd9\u9879\u7814\u7a76\u6211\u4eec\u5728\u5b9e\u9a8c\u4e2d\u603b\u5171\u4f7f\u7528\u4e863\u4e07'), true);
+  assert.equal(found([p], '\u4e07\u4e2a\u4e0d\u540c\u7684\u8bad\u7ec3\u6837\u672c\u5e76\u4e14\u8fdb\u884c\u4e86\u5404\u79cd\u5404\u6837\u7684\u5b9e\u9a8c'), false);
+  assert.equal(found([sent('5 \u00b5m')], sent('5 \u03bcm')), true);
+  assert.equal(found([sent('5 \u03bcm')], sent('5 \u00b5m')), true);
+});
+test('a PDF with a minus and a digit in two fonts raised, and lowered: one mark per run', async () => {
+  const pages = await pdfToPages(fs.readFileSync(path.join(FIXTURES, 'script2.pdf')));
+  assert.equal(pages.length, 1);
+  assert.match(pages[0], /Rate 10\^-5\s+per step/);
+  assert.match(pages[0], /Value 87\.5_\+3 ok/);
+  const again = await pdfToPages(fs.readFileSync(path.join(FIXTURES, 'script.pdf')));
+  assert.match(again[0], /Value 10\^5 and x_i end of line\./);
 });

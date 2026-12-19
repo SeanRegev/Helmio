@@ -46,28 +46,36 @@ function cmapDir() {
 
 /**
  * The text of one page. Text clearly smaller than the item before it on the same line, and raised, gets a ^
- * before it (10^5), and lowered a _ (x_i): without a mark an agent would read 105 and xi. Only this simple
+ * before the run (10^5, 10^-5), and lowered a _ (x_i): without a mark an agent would read 105 and xi. One mark per
+ * run, not one per item. Only this simple
  * case; other layouts stay as pdfjs gives them.
  * @param {any[]} items
  */
 function pageText(items) {
   let text = '';
   /** @type {{ size: number, y: number } | null} */
-  let ref = null;
+  let ref = null; // the last item on the base line
+  let level = 0; // 1 raised, -1 lowered, 0 on the base line
   for (const it of items) {
     const str = it.str || '';
-    const size = Math.hypot(it.transform?.[2] || 0, it.transform?.[3] || 0) || it.height || 0;
-    const y = it.transform?.[5] || 0;
-    let mark = '';
     if (str.trim()) {
+      const size = Math.hypot(it.transform?.[2] || 0, it.transform?.[3] || 0) || it.height || 0;
+      const y = it.transform?.[5] || 0;
+      let now = 0;
       if (ref && size > 0 && size < ref.size * 0.85) {
-        if (y - ref.y > ref.size * 0.15) mark = '^';
-        else if (ref.y - y > ref.size * 0.1) mark = '_';
+        if (y - ref.y > ref.size * 0.15) now = 1;
+        else if (ref.y - y > ref.size * 0.1) now = -1;
       }
-      if (!mark) ref = { size, y };
+      // one mark where the level changes; back on the base line a letter or digit that follows directly gets a space
+      if (now !== level) {
+        if (now !== 0) text += now > 0 ? '^' : '_';
+        else if (/^[\p{L}\p{N}]/u.test(str) && text && !/\s$/.test(text)) text += ' ';
+      }
+      level = now;
+      if (now === 0) ref = { size, y };
     }
-    text += mark + str + (it.hasEOL ? '\n' : '');
-    if (it.hasEOL) ref = null;
+    text += str + (it.hasEOL ? '\n' : '');
+    if (it.hasEOL) { ref = null; level = 0; }
   }
   return text;
 }
