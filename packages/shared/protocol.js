@@ -17,7 +17,7 @@
  *   GET  /health                 -> { ok: true, version }
  */
 
-const PROTOCOL_VERSION = 8;
+const PROTOCOL_VERSION = 9;
 
 /**
  * (v8) The tools an agent can run. The app has an icon for each (renderer/providers.js).
@@ -160,6 +160,7 @@ const MODEL_RANK = Object.freeze({ haiku: 1, sonnet: 2, opus: 3 });
  * @property {string} [worktree]    absolute worktree path, if it has its own
  * @property {string} [branch]
  * @property {string} [taskId]      milestone 3
+ * @property {{ projectId: string, part: 'lead'|'planner'|'job'|'checker', jobId: string }} [research]  (v9) set when the agent works for a research project
  * @property {Role} role            always set by the core (v2)
  * @property {number} createdAt
  */
@@ -420,6 +421,80 @@ const MODEL_RANK = Object.freeze({ haiku: 1, sonnet: 2, opus: 3 });
  */
 
 /**
+ * @typedef {Object} ResearchProject  (v9) one research question, worked on by agents in jobs
+ * @property {string} id
+ * @property {string} spaceId
+ * @property {string} name
+ * @property {string} dir            the project's folder
+ * @property {'question'|'planning'|'plan'|'running'|'paused'|'done'} state
+ * @property {number} round
+ * @property {string} leadId         the lead agent's id
+ * @property {{ text: string, checks: Array<{ id: 'narrow'|'evidence'|'open'|'care', state: 'met'|'weak'|'open', why: string }>, approvedAt: number }} question
+ * @property {null|{ jobs: ResearchJob[], rules: Array<{ text: string, source: string }>, approvedAt: number }} plan
+ * @property {10|20|40} budget       points of the weekly limit; without a weekly limit: at most 40 jobs
+ * @property {{ claude: number, codex: number, jobs: number }} spent
+ * @property {string} pausedWhy
+ * @property {string} before         a date: only papers from before it (for the trials)
+ * @property {Array<{ query: string, at: number, count: number, failed: string[] }>} searches
+ * @property {null|ResearchResults} results
+ * @property {number} createdAt
+ * @property {number} updatedAt
+ */
+
+/**
+ * @typedef {Object} ResearchJob  (v9)
+ * @property {string} id
+ * @property {'find'|'read'|'trust'|'theory'|'gaps'|'directions'} kind
+ * @property {string} goal
+ * @property {1|2|3|4|5} level       how hard; decides who checks the findings
+ * @property {string} why
+ * @property {string[]} after        ids of the jobs that must finish first
+ * @property {number} round
+ * @property {'waiting'|'running'|'checking'|'user'|'done'|'unresolved'} state
+ * @property {number} attempts
+ * @property {string} agentId
+ * @property {string} checkerId
+ * @property {null|{ tool: string, model: string, effort: string, why: string }} picked
+ */
+
+/**
+ * @typedef {Object} ResearchPaper  (v9)
+ * @property {string} id
+ * @property {string} title
+ * @property {number} year
+ * @property {string} url
+ * @property {string} doi
+ * @property {'full'|'abstract'} scope
+ * @property {number} pages
+ * @property {''|'read'|'skim'|'skip'} advice
+ * @property {string[]} sections
+ * @property {string} why
+ */
+
+/**
+ * @typedef {Object} ResearchFinding  (v9) a claim with the passage that backs it
+ * @property {string} id
+ * @property {string} jobId
+ * @property {string} paperId
+ * @property {string} claim
+ * @property {string} quote
+ * @property {number} page
+ * @property {number} round
+ * @property {'unchecked'|'quote_ok'|'checked'|'disputed'|'rejected'} status
+ * @property {''|'claude'|'codex'} checkedBy
+ * @property {boolean} sameTool      the checker was the same tool as the finder
+ * @property {string} note
+ */
+
+/**
+ * @typedef {Object} ResearchResults  (v9)
+ * @property {string} answer
+ * @property {'strong'|'mixed'|'weak'} strength
+ * @property {string[]} findingIds
+ * @property {Array<{ title: string, forIt: string, risk: string, readFirst: string[] }>} directions
+ */
+
+/**
  * RPC methods. Params → result.
  *
  * hello            { clientName }                                   → { version, protocol: PROTOCOL_VERSION }
@@ -515,6 +590,19 @@ const MODEL_RANK = Object.freeze({ haiku: 1, sonnet: 2, opus: 3 });
  *                                                                     → is its program found. again: also look in folders added to the Windows PATH
  *                                                                     after the core started
  *
+ * research.list   { spaceId? }                                     → ResearchProject[]   (v9)
+ * research.create  { spaceId, name?, question }                     → ResearchProject   (v9) starts the lead agent
+ * research.get     { id }                                           → { project, papers: ResearchPaper[], findings: ResearchFinding[] }   (v9)
+ * research.approveQuestion  { id, text? }                           → ResearchProject   (v9) the user approves the question; the planner starts
+ * research.setPlan  { id, plan }                                    → ResearchProject   (v9) refused (bad_request) when the plan has a circle,
+ *                                                                     an unknown job or a bad level
+ * research.approvePlan  { id, budget? }                             → ResearchProject   (v9) the user approves the plan; the jobs start
+ * research.pause   { id }                                           → ResearchProject   (v9)
+ * research.continue  { id }                                         → ResearchProject   (v9) after a pause
+ * research.decide  { id, jobId, decision }                          → ResearchProject   (v9) the user's check of a level 5 job
+ * research.again   { id, text? }                                    → ResearchProject   (v9) a new round
+ * research.addPaper  { id, url?, doi?, title? }                     → ResearchPaper   (v9)
+ *
  * Events (core → app):
  * agent.created    { agent, status }
  * agent.removed    { id }
@@ -534,6 +622,7 @@ const MODEL_RANK = Object.freeze({ haiku: 1, sonnet: 2, opus: 3 });
  * external.changed  { sessions }                   (v3: the list of outside sessions changed)
  * usage.changed    { usage }                      (v4: Usage changed; at most about once a second)
  * task.changed     { task }                       (v5: created, changed state, or edited)
+ * research.changed  { project }                    (v9: a research project was created or changed)
  */
 const METHODS = Object.freeze([
   'hello', 'spaces.list', 'spaces.add', 'spaces.remove',
@@ -552,6 +641,8 @@ const METHODS = Object.freeze([
   'subagents.transcript',
   'codeburn.suggestions', 'codeburn.dismiss',
   'tools.check',
+  'research.list', 'research.create', 'research.get', 'research.approveQuestion', 'research.setPlan', 'research.approvePlan',
+  'research.pause', 'research.continue', 'research.decide', 'research.again', 'research.addPaper',
 ]);
 
 const EVENTS = Object.freeze([
@@ -561,6 +652,7 @@ const EVENTS = Object.freeze([
   'usage.changed',
   'task.changed',
   'subagent.output',
+  'research.changed',
 ]);
 
 const ERRORS = Object.freeze({

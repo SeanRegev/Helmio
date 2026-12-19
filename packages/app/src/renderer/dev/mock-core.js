@@ -26,7 +26,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
-const { PROTOCOL_VERSION, ERRORS, ROLES, homeDir } = require('../../../../shared/protocol.js');
+const { PROTOCOL_VERSION, ERRORS, METHODS, ROLES, homeDir } = require('../../../../shared/protocol.js');
 const { libraryMethods } = require('./mock-library.js');
 const { dashboardMethods } = require('./mock-dashboards.js');
 const { activityMethods } = require('./mock-activity.js');
@@ -467,6 +467,10 @@ async function startMockCore(opts = {}) {
   const codeburn = codeburnMethods({ fail, ERRORS, list: opts.codeburn, delayMs: opts.codeburnDelay });
   Object.assign(methods, codeburn.methods);
   Object.assign(methods, toolMethods(opts.tools)); // v8
+  // v9: research mode is in the contract before it is built; a later task replaces these.
+  for (const m of METHODS) {
+    if (m.startsWith('research.')) methods[m] = () => { throw fail(ERRORS.NOT_IMPLEMENTED, 'research is not ready yet'); };
+  }
 
   /**
    * Like the real core: a permission prompt must be waiting, and with promptId it must be the one
