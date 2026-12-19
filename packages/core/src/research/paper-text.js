@@ -1,212 +1,101 @@
 // @ts-check
 'use strict';
 
-// The core's own text of a paper, and the check that a quote is really in it.
-// No network, no core. A wrong "found" is worse than a wrong "not found", so the check is strict.
-// Papers are untrusted: a PDF is read in a worker thread that can be ended, HTML in one linear pass.
+// The core's own text of a paper: PDF and HTML to text by page, and (from quote.js) the quote check.
+// No network, no core. Papers are untrusted: a PDF is read in a child process that can be killed,
+// HTML in one linear pass.
 
 const path = require('node:path');
-const { Worker } = require('node:worker_threads');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
+const { findQuote } = require('./quote');
 
-const MIN_CHARS = 20;
-const MAX_QUOTE = 2000;
 const PART_MAX = 6000;
 const HTML_MAX = 5e6;
+const PDF_MAX_INPUT = 40 * 1024 * 1024;
 const PDF_TIMEOUT_MS = 60000;
 const PDF_MAX_PAGES = 500;
 const PDF_MAX_CHARS = 5e6;
-const PDF_WORKER = path.join(__dirname, 'pdf-worker.js');
+const PDF_MAX_OUTPUT = 64 * 1024 * 1024;
+const PDF_PARALLEL = 2;
+const PDF_CHILD = path.join(__dirname, 'pdf-child.js');
 
-// Marks kept while comparing, so that removing separators cannot make different things equal.
-const DOT = '\uE000';
-const COMMA = '\uE001';
-const RANGE = '\uE002';
-const MINUS = '\uE003';
-const PERCENT = '\uE004';
-const PLUS = '\uE005';
-const GAP = '\uE006'; // only white space between two digits: 12 5 is not 125
-const LT = '\uE007';
-const GT = '\uE008';
-const LE = '\uE009';
-const GE = '\uE00A';
-const EQ = '\uE00B';
-const NE = '\uE00C';
-const PM = '\uE00D';
-const IS_MARK = /[\uE000-\uE00D]/g;
-// After one of these a number goes on, so a quote cannot end right before it.
-const MARKS_BEFORE_DIGIT = new Set([DOT, COMMA, RANGE]);
-// Before a number these change its value, so a quote cannot start right after them.
-const MARKS_BEFORE_NUMBER = new Set([DOT, COMMA, RANGE, MINUS, PLUS]);
+/** @type {Set<import('node:child_process').ChildProcess>} */
+const live = new Set();
+let waiting = /** @type {(() => void)[]} */ ([]);
+let running = 0;
+let exitHooked = false;
 
-const WORD = /[\p{L}\p{N}\p{M}]/u;
-const ALNUM = /[\p{L}\p{N}]/u;
-const MARK = /\p{M}/u;
-const DIGIT = /\p{Nd}/u;
-const SPACE = /\s/u;
-// Scripts written without spaces between words: a quote may start or end between two characters of them.
-const SPACELESS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
-
-/** @param {string | undefined} ch */
-const isDigit = (ch) => ch !== undefined && DIGIT.test(ch);
-
-/**
- * Text as compared: Unicode NFKC, lower case, only letters and digits of any script, plus the marks above.
- * Also says, for every kept character, whether a word of the original starts / ends there.
- * @param {string[]} cps code points of NFKC text
- * @param {number[]} [offsets] positions in cps whose place in the output is wanted
- */
-function scan(cps, offsets = []) {
-  const n = cps.length;
-  /** @type {string[]} */ const out = [];
-  /** @type {boolean[]} */ const startOk = [];
-  /** @type {boolean[]} */ const endOk = [];
-  /** @type {number[]} */ const at = new Array(n + 1);
-  /** @param {number} i */
-  const before = (i) => { let j = i - 1; while (j >= 0 && MARK.test(cps[j])) j--; return j >= 0 ? cps[j] : undefined; };
-  /** @param {number} i */
-  const after = (i) => { let j = i + 1; while (j < n && MARK.test(cps[j])) j++; return j < n ? cps[j] : undefined; };
-  /** @param {string} ch @param {number} i */
-  const emit = (ch, i) => {
-    const c = cps[i];
-    const p = before(i);
-    const x = after(i);
-    const s = p === undefined || !WORD.test(p) || (SPACELESS.test(p) && SPACELESS.test(c));
-    const e = x === undefined || !WORD.test(x) || (SPACELESS.test(x) && SPACELESS.test(c));
-    for (const unit of ch) { out.push(unit); startOk.push(s); endOk.push(e); }
-  };
-  /** @param {number} i  last non-space character before i, if white space came between */
-  const digitBeforeGap = (i) => {
-    let j = i - 1;
-    let space = false;
-    while (j >= 0 && SPACE.test(cps[j])) { space = true; j--; }
-    return space && j >= 0 && isDigit(cps[j]);
-  };
-  for (let i = 0; i < n; i++) {
-    at[i] = out.length;
-    const c = cps[i];
-    const prev = cps[i - 1];
-    const next = cps[i + 1];
-    if (MARK.test(c)) continue;
-    if (ALNUM.test(c)) {
-      if (isDigit(c) && digitBeforeGap(i)) emit(GAP, i);
-      emit(c.toLowerCase(), i);
-      continue;
-    }
-    switch (c) {
-      case '.': case ',':
-        if (isDigit(prev) && isDigit(next)) emit(c === '.' ? DOT : COMMA, i);
-        break;
-      case '-': case '\u2010': case '\u2011': case '\u2012': case '\u2013': case '\u2014': case '\u2015': case '\u2212':
-        if (isDigit(prev) && isDigit(next)) emit(RANGE, i);
-        else if ((c === '-' || c === '\u2212' || c === '\u2013' || c === '\u2014') && isDigit(next) && (prev === undefined || !ALNUM.test(prev))) emit(MINUS, i);
-        break;
-      case '+':
-        if (isDigit(next) && (prev === undefined || !ALNUM.test(prev))) emit(PLUS, i);
-        break;
-      case '%': {
-        let j = i - 1;
-        while (j >= 0 && SPACE.test(cps[j])) j--;
-        if (j >= 0 && isDigit(cps[j])) emit(PERCENT, i);
-        break;
-      }
-      case '<': case '>': case '!':
-        if (next === '=') { emit(c === '<' ? LE : c === '>' ? GE : NE, i); i++; at[i] = out.length; }
-        else if (c !== '!') emit(c === '<' ? LT : GT, i);
-        break;
-      case '=': emit(EQ, i); break;
-      case '\u2264': emit(LE, i); break;
-      case '\u2265': emit(GE, i); break;
-      case '\u2260': emit(NE, i); break;
-      case '\u00b1': emit(PM, i); break;
-      default: break;
-    }
-  }
-  at[n] = out.length;
-  return { s: out.join(''), startOk, endOk, pageAt: offsets.map((o) => at[o]) };
-}
-
-/**
- * Is `quote` in the paper's text? Words, numbers, signs and their order must match exactly after
- * normalising, and the quote must start and end at word boundaries of the page.
- * A quote over a page break counts on the page where it starts.
- * @param {string[]} pages
- * @param {string} quote
- * @returns {{ ok: boolean, page: number, why: string }}
- */
-function findQuote(pages, quote) {
-  if (typeof quote !== 'string' || !Array.isArray(pages)) return { ok: false, page: 0, why: 'no quote or no paper text' };
-  if (quote.length > MAX_QUOTE) return { ok: false, page: 0, why: `quote is too long (at most ${MAX_QUOTE} characters)` };
-  const q = scan(Array.from(quote.normalize('NFKC'))).s;
-  if ([...q.replace(IS_MARK, '')].length < MIN_CHARS) return { ok: false, page: 0, why: `quote is too short to prove anything (at least ${MIN_CHARS} letters and digits)` };
-
-  const texts = pages.map((p) => (typeof p === 'string' ? p : '').normalize('NFKC'));
-  /** @type {string[]} */
-  const cps = [];
-  /** @type {number[]} */
-  const offsets = [];
-  texts.forEach((t, i) => {
-    offsets.push(cps.length);
-    for (const ch of t) cps.push(ch);
-    if (i < texts.length - 1) cps.push('\n');
+/** One PDF at a time per slot: at most PDF_PARALLEL run, the rest wait. @returns {Promise<() => void>} */
+function takeSlot() {
+  return new Promise((resolve) => {
+    const go = () => { running++; resolve(() => { running--; waiting.shift()?.(); }); };
+    if (running < PDF_PARALLEL) go(); else waiting.push(go);
   });
-  const { s: text, startOk, endOk, pageAt } = scan(cps, offsets);
-
-  const first = q[0];
-  const last = q[q.length - 1];
-  for (let at = text.indexOf(q); at !== -1; at = text.indexOf(q, at + 1)) {
-    if (!startOk[at] || !endOk[at + q.length - 1]) continue;
-    // A number must not be only a piece of a longer one (12 inside 125, 12.5 or -12).
-    if (isDigit(first) && at > 0 && (isDigit(text[at - 1]) || MARKS_BEFORE_NUMBER.has(text[at - 1]))) continue;
-    const next = text[at + q.length];
-    if (isDigit(last) && next !== undefined && (isDigit(next) || MARKS_BEFORE_DIGIT.has(next) || next === PERCENT)) continue;
-    let page = 1;
-    for (let i = 0; i < pageAt.length; i++) if (pageAt[i] <= at) page = i + 1;
-    return { ok: true, page, why: '' };
-  }
-  return { ok: false, page: 0, why: 'not found in the paper text' };
 }
 
 /**
- * Like pdfToPages, with the limits as options (for tests).
- * The PDF is read in a worker thread, so a file that blocks or eats memory costs the core nothing:
- * the worker is ended on timeout, and every failure gives [].
+ * Like pdfToPages, with the limits and the child script as options (for tests).
+ * The PDF is read by a child process (this program's own Node, with ELECTRON_RUN_AS_NODE), with a memory
+ * limit, only the environment it needs, and killed on timeout or when its output passes the limit.
+ * Every failure gives []. No child stays alive, also when this process ends.
  * @param {Buffer | Uint8Array} buffer
- * @param {{ timeoutMs?: number, workerFile?: string, maxPages?: number, maxChars?: number }} [opts]
+ * @param {{ timeoutMs?: number, script?: string, maxPages?: number, maxChars?: number, maxOutput?: number }} [opts]
  * @returns {Promise<string[]>}
  */
-function pdfToPagesWith(buffer, opts = {}) {
-  return new Promise((resolve) => {
-    /** @type {Worker | null} */
-    let worker = null;
-    /** @type {any} */
-    let timer = null;
-    let done = false;
-    /** @param {string[]} pages */
-    const finish = (pages) => {
-      if (done) return;
-      done = true;
-      if (timer) clearTimeout(timer);
-      // Answer only when the worker is really gone: none stays alive after the call.
-      if (worker) worker.terminate().then(() => resolve(pages), () => resolve(pages));
-      else resolve(pages);
-    };
-    try {
-      if (!buffer || !buffer.length) return finish([]);
-      worker = new Worker(opts.workerFile || PDF_WORKER, {
-        workerData: { data: new Uint8Array(buffer), maxPages: opts.maxPages ?? PDF_MAX_PAGES, maxChars: opts.maxChars ?? PDF_MAX_CHARS },
-        resourceLimits: { maxOldGenerationSizeMb: 512 },
+async function pdfToPagesWith(buffer, opts = {}) {
+  if (!buffer || !buffer.length || buffer.length > PDF_MAX_INPUT) return [];
+  const release = await takeSlot();
+  try {
+    return await new Promise((resolve) => {
+      /** @type {Buffer[]} */
+      const chunks = [];
+      let size = 0;
+      let child = /** @type {import('node:child_process').ChildProcess | null} */ (null);
+      let timer = /** @type {any} */ (null);
+      let failed = false;
+      const kill = () => { failed = true; try { child?.kill('SIGKILL'); } catch { /* already gone */ } };
+      try {
+        const env = /** @type {NodeJS.ProcessEnv} */ ({ ELECTRON_RUN_AS_NODE: '1' });
+        for (const k of ['SystemRoot', 'windir', 'TEMP', 'TMP', 'TMPDIR']) if (process.env[k]) env[k] = process.env[k];
+        child = spawn(process.execPath, ['--max-old-space-size=512', opts.script || PDF_CHILD, String(opts.maxPages ?? PDF_MAX_PAGES), String(opts.maxChars ?? PDF_MAX_CHARS)], {
+          env, cwd: os.tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
+        });
+      } catch {
+        resolve([]);
+        return;
+      }
+      live.add(child);
+      if (!exitHooked) {
+        exitHooked = true;
+        process.on('exit', () => { for (const c of live) { try { c.kill('SIGKILL'); } catch { /* gone */ } } });
+      }
+      const limit = opts.maxOutput ?? PDF_MAX_OUTPUT;
+      child.stdout?.on('data', (c) => {
+        size += c.length;
+        if (size > limit) { kill(); return; }
+        chunks.push(c);
       });
-      worker.unref(); // never keeps the core alive; it dies with the process
-      // A worker that is done ends by itself (ending a busy one is only for timeouts and errors).
-      let result = /** @type {string[]} */ ([]);
-      worker.on('message', (m) => { if (Array.isArray(m) && m.every((p) => typeof p === 'string')) result = m; });
-      worker.on('error', () => finish([]));
-      worker.on('exit', () => finish(result));
-      timer = setTimeout(() => finish([]), opts.timeoutMs ?? PDF_TIMEOUT_MS);
-    } catch {
-      finish([]);
-    }
-  });
+      child.stdin?.on('error', () => {}); // the child may be gone before it has read everything
+      child.on('error', () => { failed = true; });
+      timer = setTimeout(kill, opts.timeoutMs ?? PDF_TIMEOUT_MS);
+      // Resolve only when the child is gone: none stays alive after the call.
+      child.on('close', () => {
+        clearTimeout(timer);
+        live.delete(/** @type {any} */ (child));
+        if (failed) { resolve([]); return; }
+        try {
+          const pages = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          resolve(Array.isArray(pages) && pages.every((p) => typeof p === 'string') ? pages : []);
+        } catch { resolve([]); }
+      });
+      child.stdin?.end(Buffer.from(buffer.buffer, buffer.byteOffset, buffer.byteLength));
+    });
+  } catch {
+    return [];
+  } finally {
+    release();
+  }
 }
 
 /**
@@ -219,10 +108,15 @@ function pdfToPages(buffer) {
   return pdfToPagesWith(buffer);
 }
 
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const NAMED = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  le: '\u2264', ge: '\u2265', ne: '\u2260', minus: '\u2212', plusmn: '\u00b1', times: '\u00d7',
+  ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d',
+};
 
 /** @param {string} s */
 function decodeEntities(s) {
+  if (!s.includes('&')) return s;
   return s.replace(/&(#x[0-9a-f]{1,8}|#\d{1,8}|[a-z]{1,32});/gi, (m, e) => {
     if (e[0] === '#') {
       const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
@@ -232,7 +126,9 @@ function decodeEntities(s) {
   });
 }
 
-const BLOCK = new Set(['p', 'div', 'br', 'li', 'ul', 'ol', 'tr', 'table', 'section', 'article', 'figure', 'figcaption', 'blockquote']);
+const BLOCK = new Set(['p', 'div', 'br', 'li', 'ul', 'ol', 'tr', 'table', 'section', 'article', 'figure', 'figcaption', 'blockquote', 'pre', 'hr', 'dd', 'dt', 'dl']);
+// Tags inside a line of text: they add nothing, so un<b>able</b> is unable.
+const INLINE = new Set(['b', 'i', 'em', 'strong', 'span', 'a', 'u', 's', 'small', 'big', 'font', 'code', 'tt', 'kbd', 'var', 'cite', 'abbr', 'acronym', 'q', 'mark', 'del', 'ins', 'bdi', 'bdo', 'label', 'time', 'data', 'wbr', 'samp', 'dfn']);
 const SKIP = new Set(['head', 'script', 'style', 'noscript', 'template']);
 
 /**
@@ -244,12 +140,13 @@ const SKIP = new Set(['head', 'script', 'style', 'noscript', 'template']);
 function htmlToPages(html) {
   if (typeof html !== 'string') return [];
   const src = html.length > HTML_MAX ? html.slice(0, HTML_MAX) : html;
-  const lower = src.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32)); // same length
+  let lower = src.toLowerCase();
+  if (lower.length !== src.length) lower = src.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32)); // same length
   const BREAK = '\u0001';
   const n = src.length;
   /** @type {string[]} */
   const pieces = [];
-  let gt = -2; // the next '>' at or after the scan position, found at most once per position
+  let gt = -2; // the next '>' at or after the scan position, searched for at most once per position
   let i = 0;
   let textFrom = 0;
   while (i < n) {
@@ -269,11 +166,11 @@ function htmlToPages(html) {
     const closing = src[j] === '/';
     if (closing) j++;
     const nameStart = j;
-    while (j < n && /[a-z0-9]/.test(lower[j])) j++;
+    while (j < n) { const c = lower.charCodeAt(j); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) j++; else break; }
     const name = lower.slice(nameStart, j);
     const declaration = src[i + 1] === '!' || src[i + 1] === '?'; // <!doctype ...>, <?xml ...?>
     if (declaration) j = i + 2;
-    else if (!name || !/[a-z]/.test(name[0])) { i = lt + 1; continue; } // a lone "<" is text
+    else if (!name || name.charCodeAt(0) < 97) { i = lt + 1; continue; }
     pieces.push(src.slice(textFrom, lt));
     if (gt < j) { gt = src.indexOf('>', j); if (gt === -1) gt = Infinity; }
     if (gt === Infinity) { i = n; textFrom = n; break; } // an unclosed tag swallows the rest
@@ -289,6 +186,8 @@ function htmlToPages(html) {
     }
     if (declaration) pieces.push(' ');
     else if (/^h[1-6]$/.test(name)) pieces.push(closing ? '\n' : BREAK);
+    else if (name === 'sup' || name === 'sub') { if (!closing) pieces.push(name === 'sup' ? '^' : '_'); }
+    else if (INLINE.has(name)) { /* adds nothing */ }
     else pieces.push(BLOCK.has(name) ? '\n' : ' ');
   }
   if (textFrom < n) pieces.push(src.slice(textFrom));
@@ -299,9 +198,11 @@ function htmlToPages(html) {
     const clean = section.replace(/[ \t\f\v\r]+/g, ' ').replace(/ *\n[ \n]*/g, '\n').trim();
     let from = 0;
     while (clean.length - from > PART_MAX) {
-      let cut = clean.lastIndexOf('\n', from + PART_MAX);
-      if (cut < from + PART_MAX / 2) cut = clean.lastIndexOf(' ', from + PART_MAX);
-      if (cut < from + PART_MAX / 2) cut = from + PART_MAX;
+      // Look for a place to cut only in the last half of this window.
+      const end = from + PART_MAX;
+      let cut = end;
+      for (let k = end; k > from + PART_MAX / 2; k--) { if (clean[k] === '\n') { cut = k; break; } }
+      if (cut === end) for (let k = end; k > from + PART_MAX / 2; k--) { if (clean[k] === ' ') { cut = k; break; } }
       const part = clean.slice(from, cut).trim();
       if (part) parts.push(part);
       from = cut;
