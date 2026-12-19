@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { htmlToPages, pdfToPages, findQuote } = require('../../packages/core/src/research/paper-text');
+const { htmlToPages, pdfToPages, pdfToPagesWith, findQuote } = require('../../packages/core/src/research/paper-text');
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures', 'papers');
 const TWO_PAGES = path.join(FIXTURES, 'two-pages.pdf');
@@ -80,4 +80,79 @@ test('HTML is split at headings, long parts are cut, entities are decoded', () =
   assert.ok(long.every((p) => p.length <= 6000));
   assert.deepEqual(htmlToPages(''), []);
   assert.deepEqual(htmlToPages(/** @type {any} */ (null)), []);
+});
+
+// Word boundaries, comparison signs, and digits split by a space.
+const found = (pages, quote) => findQuote(pages, quote).ok;
+test('a quote starts and ends at a word of the page, not inside one', () => {
+  assert.equal(found(['A model is able to learn the task from few examples and more.'], 'able to learn the task from few examples'), true);
+  assert.equal(found(['A model is unable to learn the task from few examples and more.'], 'able to learn the task from few examples'), false);
+  assert.equal(found(['the model generalises well to new data'], 'the model generalises well'), true);
+  assert.equal(found(['the model generalises well to new data'], 'the model generalis'), false);
+  assert.equal(found(['the model generalises well to new data'], 'ing that the model generalis'), false);
+});
+test('comparison signs change the meaning', () => {
+  const q = (s) => `the effect was significant with p ${s} 0.05 in all runs`;
+  for (const [a, b] of [['<', '>'], ['\u2264', '\u2265'], ['=', '\u2260'], ['<', '<='], ['\u00b1', '='], ['<=', '>=']]) {
+    assert.equal(found([q(a)], q(a)), true, a);
+    assert.equal(found([q(a)], q(b)), false, `${a} vs ${b}`);
+    assert.equal(found([q(b)], q(a)), false, `${b} vs ${a}`);
+  }
+  assert.equal(found([q('<=')], q('\u2264')), true);
+  assert.equal(found([q('>=')], q('\u2265')), true);
+  assert.equal(found([q('!=')], q('\u2260')), true);
+});
+test('digits apart by a space are not one number', () => {
+  const q = (n) => `the final model had ${n} layers in total and trained`;
+  assert.equal(found([q('12 5')], q('12 5')), true);
+  assert.equal(found([q('12 5')], q('125')), false);
+  assert.equal(found([q('125')], q('12 5')), false);
+  assert.equal(found([q('12\n5')], q('12 5')), true);
+  assert.equal(found(['the final model had 12', '5 layers in total and trained'], q('12 5')), true);
+  assert.equal(found(['the final model had 12', '5 layers in total and trained'], q('125')), false);
+});
+test('text without spaces can be quoted from its middle; Hebrew follows word boundaries', () => {
+  const zh = ['我们冻结预训练模型的权重，并向每一层注入可训练的低秩分解矩阵，从而大幅减少参数量。'];
+  assert.equal(found(zh, '预训练模型的权重，并向每一层注入可训练的低秩分解'), true);
+  assert.equal(found(zh, '预训练模型的权重，并向每一层注入可训练的高秩分解'), false);
+  const ja = ['私たちは事前学習済みの重みを固定し、低ランクの行列を各層に注入する方法を提案する。'];
+  assert.equal(found(ja, '学習済みの重みを固定し、低ランクの行列を各層に注入'), true);
+  assert.equal(found(ja, '学習済みの重みを固定し、高ランクの行列を各層に注入'), false);
+  const he = ['אנחנו מקפיאים את המשקלים המאומנים מראש ומוסיפים מטריצות בדרגה נמוכה'];
+  assert.equal(found(he, 'מקפיאים את המשקלים המאומנים מראש ומוסיפים'), true);
+  assert.equal(found(he, 'קפיאים את המשקלים המאומנים מראש ומוסיפים'), false);
+  assert.equal(found(he, 'מקפיאים את המשקלים המאומנים מראש ומוסיפי'), false);
+});
+
+// A hostile paper must not block the core's event loop.
+test('a PDF worker that never finishes is ended, gives [] and the event loop keeps running', async () => {
+  let ticks = 0;
+  const timer = setInterval(() => { ticks++; }, 20);
+  const started = Date.now();
+  const pages = await pdfToPagesWith(fs.readFileSync(TWO_PAGES), { timeoutMs: 400, workerFile: path.join(FIXTURES, 'hang-worker.js') });
+  clearInterval(timer);
+  assert.deepEqual(pages, []);
+  assert.ok(Date.now() - started < 3000);
+  assert.ok(ticks >= 5, `the event loop was blocked (${ticks} ticks)`);
+});
+test('a PDF is read up to the page limit', async () => {
+  assert.equal((await pdfToPagesWith(fs.readFileSync(TWO_PAGES), { maxPages: 1 })).length, 1);
+  assert.equal((await pdfToPagesWith(fs.readFileSync(TWO_PAGES), { maxChars: 10 })).length, 1);
+});
+test('a missing worker file gives []', async () => {
+  assert.deepEqual(await pdfToPagesWith(fs.readFileSync(TWO_PAGES), { workerFile: path.join(FIXTURES, 'nope.js') }), []);
+});
+test('hostile HTML is read in linear time', () => {
+  for (const html of ['<'.repeat(2e6), '<script'.repeat(3e5), '<p'.repeat(1e6), '<!--'.repeat(5e5), '&a'.repeat(1e6), '<script>'.repeat(2.5e5)]) {
+    const t = Date.now();
+    htmlToPages(html);
+    assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms for ${html.slice(0, 12)}`);
+  }
+  assert.ok(htmlToPages('<p>' + 'x '.repeat(4e6) + '</p>').join('').length <= 5e6);
+});
+test('an over-long quote is refused', () => {
+  const long = 'word '.repeat(500);
+  const r = findQuote([long], long);
+  assert.equal(r.ok, false);
+  assert.match(r.why, /too long/);
 });
