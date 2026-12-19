@@ -58,7 +58,7 @@ async function pdfToPagesWith(buffer, opts = {}) {
       try {
         const env = /** @type {NodeJS.ProcessEnv} */ ({ ELECTRON_RUN_AS_NODE: '1' });
         for (const k of ['SystemRoot', 'windir', 'TEMP', 'TMP', 'TMPDIR']) if (process.env[k]) env[k] = process.env[k];
-        child = spawn(process.execPath, ['--max-old-space-size=512', opts.script || PDF_CHILD, String(opts.maxPages ?? PDF_MAX_PAGES), String(opts.maxChars ?? PDF_MAX_CHARS)], {
+        child = spawn(process.execPath, ['--max-old-space-size=512', opts.script || PDF_CHILD, String(opts.maxPages ?? PDF_MAX_PAGES), String(opts.maxChars ?? PDF_MAX_CHARS), String((opts.timeoutMs ?? PDF_TIMEOUT_MS) + 3000)], {
           env, cwd: os.tmpdir(), windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
         });
       } catch {
@@ -108,11 +108,11 @@ function pdfToPages(buffer) {
   return pdfToPagesWith(buffer);
 }
 
-const NAMED = {
+const NAMED = Object.assign(Object.create(null), {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
   le: '\u2264', ge: '\u2265', ne: '\u2260', minus: '\u2212', plusmn: '\u00b1', times: '\u00d7',
   ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d',
-};
+});
 
 /** @param {string} s */
 function decodeEntities(s) {
@@ -122,13 +122,11 @@ function decodeEntities(s) {
       const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       return code > 1 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
     }
-    return NAMED[/** @type {keyof typeof NAMED} */ (e.toLowerCase())] ?? m;
+    return NAMED[e.toLowerCase()] ?? m;
   });
 }
 
 const BLOCK = new Set(['p', 'div', 'br', 'li', 'ul', 'ol', 'tr', 'table', 'section', 'article', 'figure', 'figcaption', 'blockquote', 'pre', 'hr', 'dd', 'dt', 'dl']);
-// Tags inside a line of text: they add nothing, so un<b>able</b> is unable.
-const INLINE = new Set(['b', 'i', 'em', 'strong', 'span', 'a', 'u', 's', 'small', 'big', 'font', 'code', 'tt', 'kbd', 'var', 'cite', 'abbr', 'acronym', 'q', 'mark', 'del', 'ins', 'bdi', 'bdo', 'label', 'time', 'data', 'wbr', 'samp', 'dfn']);
 const SKIP = new Set(['head', 'script', 'style', 'noscript', 'template']);
 
 /**
@@ -156,7 +154,7 @@ function htmlToPages(html) {
     if (!((c1 >= 97 && c1 <= 122) || c1 === 47 || c1 === 33 || c1 === 63)) { i = lt + 1; continue; } // a lone "<" is text
     i = lt;
     if (lower.startsWith('<!--', i)) {
-      pieces.push(src.slice(textFrom, lt), ' ');
+      pieces.push(src.slice(textFrom, lt)); // a comment adds nothing
       const end = src.indexOf('-->', i + 4);
       i = end === -1 ? n : end + 3;
       textFrom = i;
@@ -186,9 +184,11 @@ function htmlToPages(html) {
     }
     if (declaration) pieces.push(' ');
     else if (/^h[1-6]$/.test(name)) pieces.push(closing ? '\n' : BREAK);
-    else if (name === 'sup' || name === 'sub') { if (!closing) pieces.push(name === 'sup' ? '^' : '_'); }
-    else if (INLINE.has(name)) { /* adds nothing */ }
-    else pieces.push(BLOCK.has(name) ? '\n' : ' ');
+    else if (name === 'sup' || name === 'sub') {
+      // 10<sup>5</sup> is 10^5; a letter or digit right after the closing tag would run into it
+      if (!closing) pieces.push(name === 'sup' ? '^' : '_');
+      else if (/[\p{L}\p{N}]/u.test(src[i] || '')) pieces.push(' ');
+    } else if (BLOCK.has(name)) pieces.push('\n'); // every other tag adds nothing: un<b>able</b> is unable
   }
   if (textFrom < n) pieces.push(src.slice(textFrom));
   const text = decodeEntities(pieces.join(''));

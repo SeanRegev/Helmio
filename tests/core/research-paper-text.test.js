@@ -150,13 +150,13 @@ test('the same text is found, also with only the harmless differences', () => {
   for (const [a, b] of SAME) assert.equal(found([sent(a)], sent(b)), true, `${JSON.stringify(a)} ${JSON.stringify(b)}`);
   const page = ['We freeze the pre-trained weights, which were \u201clearned\u201d; the model\u2019s update stays low-\nrank, and gener-\nalise well.'];
   for (const q of [
-    'we freeze the pretrained weights which were learned the models update stays lowrank and generalise well',
+    'we freeze the pretrained weights which were learned the model\'s update stays lowrank and generalise well',
     'We freeze the pre-trained weights, which were "learned"; the model\'s update stays low-rank, and generalise well',
     'WE FREEZE THE PRE-TRAINED WEIGHTS WHICH WERE LEARNED THE MODEL\u2019S UPDATE STAYS LOW-RANK AND GENERALISE WELL',
     'We   freeze the pre-trained weights, which were learned; the model\u2019s update stays low-rank, and generalise\n\nwell',
   ]) assert.equal(found(page, q), true, q);
   assert.equal(found(['A soft\u00adhyphen and a zero\u200bwidth space are not part of the words here'], 'a softhyphen and a zerowidth space are not part of the words'), true);
-  assert.equal(found(['x \u2013 y \u2014 z are three different letters in this long sentence'], 'x - y - z are three different letters in this long sentence'), true);
+  assert.equal(found(['x \u2013 y \u2014 z are three different letters in this long sentence'], 'x - y \u2014 z are three different letters in this long sentence'), true);
   assert.equal(found(['The pretrained model and the pre-trained model are one thing here, as we say'], 'the pre-trained model and the pretrained model are one thing here'), true);
 });
 test('a quote may not start or end inside a word or a number', () => {
@@ -179,12 +179,13 @@ test('a quote may not start or end inside a word or a number', () => {
     [sent('10\u2075'), '5 on the held out test set', false],
     [sent('x'), 'ported value in the study was x on the held', false],
     ['we study a non-trivial extension of the method here', 'trivial extension of the method here', false],
-    ['we study a non-trivial extension of the method here', 'we study a non', false],
+    ['in this paper we study a non-trivial extension of the method here', 'in this paper we study a non', false],
     ['we study a non-trivial extension of the method here', 'non-trivial extension of the method here', true],
     ['we study a non-trivial extension of the method here', 'nontrivial extension of the method here', true],
     ['a model that is unable to learn the task from few examples', 'able to learn the task from few examples', false],
-    ['we study the weights, but the well\u2014known result is old', 'known result is old', false], // a dash between two letters is a hyphen inside a word
+    ['we study the weights, but the well\u2014known result is very old and often tested', 'known result is very old and often tested', true], // an em dash separates words
   ];
+  for (const [page, quote, ok] of EDGES) assert.ok(!/too short/.test(findQuote([page], quote).why), `too short to test anything: ${quote}`);
   for (const [page, quote, ok] of EDGES) assert.equal(found([page], quote), ok, `${quote}`);
 });
 test('Arabic is quoted at word boundaries', () => {
@@ -331,4 +332,204 @@ test('the prepared pages are not used again after the array changed', () => {
   assert.equal(found(pages, 'model uses a low rank update of the weights'), false);
   pages.push('and another page');
   assert.equal(found(pages, 'model uses a high rank update of the weights in every layer and another page'), true);
+});
+
+// Round 2: characters that stay, edges as a list of safe places, dashes, line breaks.
+const DIFFERENT_2 = [
+  ['12\u00ad15', '1215'], ['12\u200b15', '1215'], ['\uf02d3', '3'], ['1\u20642', '12'], ['x\u2062y', 'xy'], ['a\u0001b', 'ab'],
+  ['2\u1d4f', '2k'], ['X\u1d40', 'XT'], ['5\u2460', '51'], ['1\u00bd', '11/2'], ['\u2122', 'TM'], ['\u2113', 'l'],
+  ['x\u2212y', 'xy'], ['x-y', 'xy'], ['x\u2013y', 'xy'], ['layer\u2014which', 'layerwhich'], ['not,able', 'notable'],
+  ["we're", 'were'], ["model's", 'models'], ['a.b', 'ab'], ['not;able', 'notable'], ['5 \u20ac', '5'], ['1.2 \u00d7 10\u2075', '1.2'],
+  ['GPT-4', 'GPT4'], ['\u2212\u2212 3', '3'],
+];
+test('round 2: characters that stay, and dashes and punctuation inside words', () => {
+  for (const [a, b] of DIFFERENT_2) {
+    assert.equal(found([sent(a)], sent(b)), false, `page ${JSON.stringify(a)} quote ${JSON.stringify(b)}`);
+    assert.equal(found([sent(b)], sent(a)), false, `page ${JSON.stringify(b)} quote ${JSON.stringify(a)}`);
+  }
+  const SAME_2 = [
+    ['pre-trained', 'pretrained'], ['pre\u2013trained', 'pretrained'], ['layer\u2014which', 'layer \u2014 which'], ['layer \u2014 which', 'layer\u2014which'],
+    ['GPT-\n4', 'GPT-4'], ['gener\u00ad\nalise', 'generalise'], ['soft\u00adhyphen', 'softhyphen'], ['zero\u200bwidth', 'zerowidth'],
+    ['\u05e6\u05d4\u05f4\u05dc', '\u05e6\u05d4"\u05dc'], ['\u201cquoted\u201d', '"quoted"'], ['don\u2019t', "don't"], ['\ufb01nd', 'find'], ['\uff21\uff22', 'AB'],
+    ['wait\u2026 what', 'wait... what'], ['a\u00a0b', 'a b'], ['\ud835\udc00\ud835\udc01', 'AB'], ['\u0627\ufe8d', '\u0627\u0627'],
+  ];
+  for (const [a, b] of SAME_2) assert.equal(found([sent(a)], sent(b)), true, `${JSON.stringify(a)} ${JSON.stringify(b)}`);
+  assert.equal(found(['\u6211\u4eec\u51bb\u7ed3\u9884\u8bad\u7ec3\n\u6a21\u578b\u7684\u6743\u91cd\uff0c\u5e76\u5411\u6bcf\u4e00\u5c42\u6ce8\u5165\u4f4e\u79e9\u5206\u89e3'], '\u6211\u4eec\u51bb\u7ed3\u9884\u8bad\u7ec3\u6a21\u578b\u7684\u6743\u91cd\uff0c\u5e76\u5411\u6bcf\u4e00\u5c42\u6ce8\u5165\u4f4e\u79e9\u5206\u89e3'), true);
+});
+test('round 2: the edges of a match are a list of safe places', () => {
+  const E = [
+    [sent('1.2 \u00d7 10\u2075'), 'reported value in the study was 1.2', false],
+    [sent('5 \u20ac'), 'reported value in the study was 5', false],
+    [sent('\u2212 $5'), '$5 on the held out test set', false],
+    [sent('\u2212 .5'), '.5 on the held out test set', false],
+    [sent('\u2212 (3)'), '(3) on the held out test set', false],
+    [sent('\u2213 3'), '3 on the held out test set', false],
+    [sent('\u2212(3)'), '3) on the held out test set', false],
+    [sent('\u2212 x'), 'x on the held out test set', false],
+    [sent('\u2212x'), 'x on the held out test set', false],
+    [sent('a - bit'), 'bit on the held out test set', true],
+    [sent('a \u2013 bit'), 'bit on the held out test set', true],
+    [sent('a \u2014 bit'), 'bit on the held out test set', true],
+    [sent('p < 5'), '5 on the held out test set', false],
+    ['in all runs we use weights\u0301 and more words here', 'in all runs we use weights', false],
+    ['in all runs we use weights\u00b2 and more words here', 'in all runs we use weights', false],
+    ['in all runs we use weights^2 and more words here', 'in all runs we use weights', false],
+    ['in all runs we use weights_i and more words here', 'in all runs we use weights', false],
+    ["in all runs we use the model's weights and more", 'in all runs we use the model', false],
+    ['in all runs we use the model$ weights and more', 'in all runs we use the model', false],
+    ['in all runs we use the model% weights and more', 'in all runs we use the model', false],
+    ['in all runs we use the model\u2031 weights and more', 'in all runs we use the model', false],
+    ['in all runs we use the model-based weights and more', 'in all runs we use the model', false],
+    ['in all runs we use the model/weights and more words', 'in all runs we use the model', false],
+    ['as it was clearly shown by Smith[3] and others in the study', 'as it was clearly shown by Smith', true],
+    ['as it was clearly shown by Smith(2020) and others in the study', 'as it was clearly shown by Smith', true],
+    ['as it was clearly shown by Smith12(3) and others in the study', 'as it was clearly shown by Smith12', false],
+    ['as it was clearly shown by the layer\u2014which is frozen', 'as it was clearly shown by the layer', true],
+    ['as it was clearly shown by the layer\u2014which is frozen', 'which is frozen and so on', false],
+    ['as it was clearly shown by the layer\u2014which is frozen here for all steps', 'which is frozen here for all steps', true],
+    ['as it was clearly shown by the layer \u2014 which is frozen here for all steps', 'which is frozen here for all steps', true],
+    ['in all runs we use the BERT\u6a21\u578b for all our experiments here', '\u6a21\u578b for all our experiments here', true],
+    ['we all use the very same \u6a21\u578b\u6a21\u578bBERT for all our experiments here', 'we all use the very same \u6a21\u578b\u6a21\u578b', true],
+    ['\u6a21\u578bBERT\u6a21\u578b for all our experiments here we use', 'BERT\u6a21\u578b for all our experiments here', true],
+    ['the total number of runs here is 12 and then 5 and then 7 follow here', 'the total number of runs here is 12', true],
+    ['the total number of runs here is 12, 5, and then 7 follow here', 'the total number of runs here is 12', true],
+    ['the total number of runs here is 12,5 and then 7 follow here', 'the total number of runs here is 12', false],
+    ['it was very clearly (see 12) and then more words follow here', 'it was very clearly (see 12)', true],
+    ['it was very clearly "quoted" and then more words follow here', 'it was very clearly "quoted"', true],
+    ['we fine-tune the pre-\ntrained model for words here', 'trained model for words here', false],
+  ];
+  for (const [page, quote, ok] of E) assert.ok(findQuote([page], quote).why !== 'quote is too short to prove anything (at least 20 letters and digits)', `too short to test anything: ${quote}`);
+  for (const [page, quote, ok] of E) assert.equal(found([page], quote), ok, `${JSON.stringify(quote)} in ${JSON.stringify(page)}`);
+});
+const SENTENCES = [
+  'LoRA freezes the pre-trained weights and injects trainable rank decomposition matrices [3].',
+  'Accuracy rose from 71.4% to 78.9% (p < 0.01) on the held-out test set.',
+  'We set \u03b1 = 0.5 and \u03b2 \u2265 0.1 for all experiments, following Smith et al. (2020).',
+  'The model has 175B parameters; training took 3.14 \u00d7 10\u00b2\u00b3 FLOPs.',
+  'Results are reported as mean \u00b1 std over 5 seeds (n = 5).',
+  'The learning rate was swept over 1e-4 to 1e-3, and 3e-4 worked best.',
+  'Fine-tuning all layers is memory-intensive: see Table 2, rows 3\u20135, for details.',
+  'The method generalises well \u2014 even to unseen tasks \u2014 without any extra data.',
+  'In Section 4.2, we show that rank r = 8 suffices (Figure 3).',
+  'Latency dropped by 2.5\u00d7 on a single GPU (an NVIDIA A100 with 40 GB).',
+  'The dataset contains 1,024 examples, of which 12.5% were held out.',
+  '\u201cWe find that low-rank updates are enough,\u201d the authors write.',
+  'Equation (7) shows that the gradient is bounded by \u03b5 > 0.',
+  'The perplexity was 5.2 versus 5.9 for the baseline, a gap of 0.7.',
+  'Each layer uses H = 12 heads and d = 768 hidden units.',
+  'See Vaswani et al. [12] and Devlin et al. [4] for the architecture.',
+  'The cost is O(n\u00b2) in the sequence length but O(n) in memory.',
+  'Temperature was set to 0.7 and top-p to 0.95 at inference time.',
+  'Adding 0.5% noise reduced accuracy by 3 points (from 91 to 88).',
+  '\u05d0\u05e0\u05d7\u05e0\u05d5 \u05de\u05e7\u05e4\u05d9\u05d0\u05d9\u05dd \u05d0\u05ea \u05d4\u05de\u05e9\u05e7\u05dc\u05d9\u05dd \u05d4\u05de\u05d0\u05d5\u05de\u05e0\u05d9\u05dd \u05de\u05e8\u05d0\u05e9 \u05d5\u05de\u05d5\u05e1\u05d9\u05e4\u05d9\u05dd \u05de\u05d8\u05e8\u05d9\u05e6\u05d5\u05ea \u05d1\u05d3\u05e8\u05d2\u05d4 \u05e0\u05de\u05d5\u05db\u05d4.',
+  '\u6211\u4eec\u51bb\u7ed3\u9884\u8bad\u7ec3\u6a21\u578b\u7684\u6743\u91cd\uff0c\u5e76\u5411\u6bcf\u4e00\u5c42\u6ce8\u5165\u53ef\u8bad\u7ec3\u7684\u4f4e\u79e9\u5206\u89e3\u77e9\u9635\u3002',
+  '\u79c1\u305f\u3061\u306f\u4e8b\u524d\u5b66\u7fd2\u6e08\u307f\u306e\u91cd\u307f\u3092\u56fa\u5b9a\u3057\u3001\u4f4e\u30e9\u30f3\u30af\u306e\u884c\u5217\u3092\u5404\u5c64\u306b\u6ce8\u5165\u3059\u308b\u3002',
+  'The weights W \u2208 \u211d^{d\u00d7k} are decomposed as W = BA, where B \u2208 \u211d^{d\u00d7r}.',
+  'Training cost about $4,500 or \u20ac4,100 per run, a 30% saving.',
+  'The gener-\nalisation gap shrinks as the pre-\ntrained model grows larger (see footnote\u00b9).',
+];
+test('25 ordinary sentences in the style of real papers are found when copied correctly', () => {
+  assert.equal(SENTENCES.length, 25);
+  for (const s of SENTENCES) {
+    const page = ['Some earlier text of the paper. ' + s + ' Some later text follows here.'];
+    assert.equal(found(page, s), true, s);
+    assert.equal(found(page, s.replace(/-\n/g, '-').replace(/\n/g, ' ')), true, s);
+  }
+});
+test('a property: a piece of a sentence is found only when it starts and ends at a safe place', () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed % n; };
+  const VOC = ['model', 'reached', 'accuracy', 'weights', 'Smith,', '(see', 'data)', '[3]', '12', '3.5', '1,000', '95%', '\u22123', '$5', '\u20ac20', '10\u2075',
+    '\u00d7', '<', '=', '\u2212', '\u00b1', '+', 'of', 'the', 'training', 'after', 'rank,', 'with', 'about', 'and', 'loss', '(3)', '.5', '-', '\u2014', 'x'];
+  const digit = /\p{N}/u;
+  const dashOrSign = /[\p{Pd}\p{Sm}\u2212+]/u;
+  const prefix = 'Some earlier text of the paper.'.split(' ');
+  const suffix = 'Later text follows here.'.split(' ');
+  let foundCount = 0;
+  let refusedCount = 0;
+  for (let n = 0; n < 3000; n++) {
+    const body = [];
+    for (let k = 0; k < 14; k++) body.push(VOC[rnd(VOC.length)]);
+    const all = prefix.concat(body, suffix);
+    const a = prefix.length + rnd(8);
+    const b = a + 4 + rnd(Math.max(1, prefix.length + body.length - a - 3));
+    if (b > prefix.length + body.length) continue;
+    const piece = all.slice(a, b);
+    const quote = piece.join(' ');
+    if ((quote.match(/\p{L}/gu) || []).length < 20) continue;
+    const L = all[a - 1];
+    const T = piece[0];
+    const E = piece[piece.length - 1];
+    const R = all[b];
+    const lastL = L[L.length - 1];
+    let startSafe;
+    if (/^\p{L}/u.test(T)) startSafe = lastL !== '\u2212';
+    else startSafe = !(digit.test(lastL) || dashOrSign.test(lastL));
+    const lastE = E[E.length - 1];
+    let endSafe = true;
+    if (digit.test(lastE)) endSafe = !(digit.test(R[0]) || dashOrSign.test(R[0]) || /[\p{Sc}%]/u.test(R[0]));
+    const expected = startSafe && endSafe;
+    const page = [all.join(' ')];
+    assert.equal(found(page, quote), expected, `${JSON.stringify(quote)} in ${JSON.stringify(all.join(' '))}`);
+    if (expected) foundCount++; else refusedCount++;
+  }
+  assert.ok(foundCount > 200 && refusedCount > 50, `${foundCount} found, ${refusedCount} refused`);
+});
+
+// Never slow.
+test('round 2: no input makes the preparation slow', () => {
+  let x = timed(() => findQuote(['a' + '\uff9e\u0301'.repeat(200000) + ' and more text of the paper'], 'the quote is long enough to count'));
+  assert.ok(x.ms < 1000, `${x.ms} ms`);
+  console.log(`  200,000 halfwidth voiced marks plus acute: ${x.ms} ms`);
+  // every code point that becomes a combining mark under NFKC is cut in runs
+  const becomes = [];
+  for (let cp = 0; cp <= 0x10ffff; cp++) {
+    if (cp >= 0xd800 && cp <= 0xdfff) continue;
+    const ch = String.fromCodePoint(cp);
+    if (!/^\p{M}/u.test(ch.normalize('NFKC'))) continue;
+    becomes.push(ch);
+  }
+  assert.ok(becomes.includes('\uff9e') && becomes.includes('\uff9f'));
+  const t = Date.now();
+  for (const ch of becomes) {
+    const r = findQuote(['a' + ch.repeat(300) + ' and more text of the paper'], 'the quote is long enough to count');
+    assert.equal(r.ok, false);
+  }
+  assert.ok(Date.now() - t < 20000, `${becomes.length} code points took ${Date.now() - t} ms`);
+  console.log(`  ${becomes.length} code points that become marks: ${Date.now() - t} ms`);
+  x = timed(() => findQuote(['x'], 'y'.repeat(8001)));
+  assert.ok(x.ms < 50 && /too long/.test(x.r.why));
+  // 5 million characters with more than 20,000 different code points
+  let big = '';
+  for (let i = 0; i < 5e6 / 8; i++) big += String.fromCodePoint(0x4e00 + (i % 25000)).repeat(1) + 'abcdefg';
+  x = timed(() => findQuote([big.slice(0, 5e6)], 'the quote is long enough to count'));
+  assert.ok(x.ms < 2000, `5M with 25,000 code points took ${x.ms} ms`);
+  console.log(`  5 million characters, 25,000 different code points: ${x.ms} ms`);
+});
+
+// PDF text: raised and lowered text, and a child that ends by itself.
+test('a PDF with a raised and a lowered character reads 10^5 and x_i', async () => {
+  const pages = await pdfToPages(fs.readFileSync(path.join(FIXTURES, 'script.pdf')));
+  assert.equal(pages.length, 1);
+  assert.match(pages[0], /Value 10\^5 ?and x_i ?end of line\./);
+  assert.equal(found(pages, 'Value 10^5and x_i end of line.'), true);
+  assert.equal(found(pages, 'Value 105and xi end of line.'), false);
+});
+test('a child that blocks forever ends itself, from another thread', async () => {
+  const { spawn } = require('node:child_process');
+  const t = Date.now();
+  const code = await new Promise((resolve) => {
+    const c = spawn(process.execPath, [path.join(FIXTURES, 'guard-child.js')], { stdio: 'ignore', windowsHide: true });
+    c.on('close', (k) => resolve(k));
+  });
+  assert.ok(Date.now() - t < 5000, `${Date.now() - t} ms`);
+  assert.notEqual(code, 0);
+  assert.ok(Date.now() - t >= 300, 'it must have run until its own limit');
+});
+test('HTML round 2: comments and other tags add nothing, </sup> leaves a mark, entities have no prototype', () => {
+  const j = (h) => htmlToPages(h).join(' ');
+  assert.match(j('<p>un<!-- note -->able</p>'), /unable/);
+  assert.match(j('<p>un<strike>able</strike> and un<nobr>able</nobr></p>'), /unable and unable/);
+  assert.match(j('<p>x<sup>2</sup>y and x<sub>i</sub>j, then 10<sup>5</sup>.</p>'), /x\^2 y and x_i j, then 10\^5\./);
+  assert.match(j('<p>&constructor; &__proto__; &toString; &amp;</p>'), /&constructor; &__proto__; &toString; &/);
 });

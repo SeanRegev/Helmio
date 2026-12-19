@@ -14,6 +14,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
 
+// Its own time limit, a little over the core's: it ends itself even if the core was killed (see child-guard.js).
+require('./child-guard').endSelfAfter(Number(process.argv[4]) || 65000);
+
 // Nothing but the JSON may reach stdout, and pdfjs warns on the console about a missing canvas.
 console.log = console.warn = console.info = () => {};
 // pdfjs would load the optional native canvas package, which is not needed for text and can crash.
@@ -39,6 +42,34 @@ function cmapDir() {
     }
   }
   return '';
+}
+
+/**
+ * The text of one page. Text clearly smaller than the item before it on the same line, and raised, gets a ^
+ * before it (10^5), and lowered a _ (x_i): without a mark an agent would read 105 and xi. Only this simple
+ * case; other layouts stay as pdfjs gives them.
+ * @param {any[]} items
+ */
+function pageText(items) {
+  let text = '';
+  /** @type {{ size: number, y: number } | null} */
+  let ref = null;
+  for (const it of items) {
+    const str = it.str || '';
+    const size = Math.hypot(it.transform?.[2] || 0, it.transform?.[3] || 0) || it.height || 0;
+    const y = it.transform?.[5] || 0;
+    let mark = '';
+    if (str.trim()) {
+      if (ref && size > 0 && size < ref.size * 0.85) {
+        if (y - ref.y > ref.size * 0.15) mark = '^';
+        else if (ref.y - y > ref.size * 0.1) mark = '_';
+      }
+      if (!mark) ref = { size, y };
+    }
+    text += mark + str + (it.hasEOL ? '\n' : '');
+    if (it.hasEOL) ref = null;
+  }
+  return text;
 }
 
 /** @returns {Promise<Buffer>} */
@@ -80,7 +111,7 @@ async function run() {
   for (let n = 1; n <= last && chars < maxChars && process.memoryUsage().rss < MAX_RSS; n++) {
     const page = await doc.getPage(n);
     const content = await page.getTextContent();
-    let text = content.items.map((/** @type {any} */ it) => (it.str || '') + (it.hasEOL ? '\n' : '')).join('');
+    let text = pageText(content.items);
     if (chars + text.length > maxChars) text = text.slice(0, maxChars - chars);
     chars += text.length;
     pages.push(text);
