@@ -8,6 +8,26 @@ const { htmlToPages, pdfToPages, pdfToPagesWith, findQuote } = require('../../pa
 const FIXTURES = path.join(__dirname, '..', 'fixtures', 'papers');
 const TWO_PAGES = path.join(FIXTURES, 'two-pages.pdf');
 
+test('a number stays with its multiplier over a line break', () => {
+  const lead = 'The number of examples was 3';
+  assert.equal(findQuote([lead + '\n万'], lead).ok, false);
+  const tail = '万 examples in the training set';
+  assert.equal(findQuote(['3\n' + tail], tail).ok, false);
+});
+
+test('HTML scripts stay separate through formatting and long spaces take linear time', () => {
+  const start = performance.now();
+  const pages = htmlToPages('a' + ' '.repeat(50000) + 'x<sup>2</sup><!-- note --><b>3</b>');
+  assert.ok(performance.now() - start < 1500);
+  assert.deepEqual(pages, ['a x^2 3']);
+  assert.deepEqual(htmlToPages('x<sub>i</sub><i>j</i>'), ['x_i j']);
+});
+test('soft hyphens at the end take linear time', () => {
+  const start = performance.now();
+  assert.equal(findQuote(['a' + '\u00ad'.repeat(4e6)], 'some text long enough to count').ok, false);
+  assert.ok(performance.now() - start < 2000);
+});
+
 test('a quote is found across line breaks, hyphens, ligatures and case', () => {
   const pages = ['Intro.', 'We ﬁne-tune only the low-\nrank  update, and freeze\nthe pre-trained weights.'];
   assert.deepEqual(findQuote(pages, 'we fine-tune only the low-rank update, and freeze the pre-trained weights'), { ok: true, page: 2, why: '' });

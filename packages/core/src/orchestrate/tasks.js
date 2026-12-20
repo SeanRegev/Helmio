@@ -472,7 +472,7 @@ class Tasks {
     const out = [];
     for (const [id, a] of this.core.agents) {
       if (a.provider === 'custom') continue;
-      if (a.createdBy) continue; // it works for the agent that started it
+      if (a.research || a.createdBy) continue; // reserved for another job
       const st = this.core.status.get(id);
       const holds = [...this.tasks.values()].some((t) => t.agentId === id && HOLDING.has(t.state));
       out.push({
@@ -499,7 +499,7 @@ class Tasks {
       queue.sort((a, b) => a.createdAt - b.createdAt);
       const space = this.core.spaces.get(spaceId);
       const tools = this.core.toolState ? this.core.toolState.get() : ONLY_CLAUDE;
-      const limit = router.maxAgents(space);
+      const limit = router.maxAgents(space) - (this.core.research?.runner.active(spaceId) || 0);
       let i = 0;
       let reason = '';
       for (; i < queue.length; i++) {

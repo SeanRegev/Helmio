@@ -141,7 +141,8 @@ const MATH_MARK = { msup: ['', '^'], mover: ['', '^'], msub: ['', '_'], munder: 
  */
 function htmlToPages(html) {
   if (typeof html !== 'string') return [];
-  const src = html.length > HTML_MAX ? html.slice(0, HTML_MAX) : html;
+  if (html.length > HTML_MAX) return []; // never turn a partial number into a complete one
+  const src = html;
   let lower = src.toLowerCase();
   if (lower.length !== src.length) lower = src.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32)); // same length
   const BREAK = '\u0001';
@@ -150,9 +151,15 @@ function htmlToPages(html) {
   const pieces = [];
   /** @type {{ name: string, kids: number }[]} */
   const math = []; // the open MathML elements
+  let afterScript = false;
   let glue = false; // right after a ^ _ / of a formula: no white space from tags
   /** @param {string} p */
   const add = (p) => {
+    if (!p) return;
+    if (afterScript) {
+      if (/^[\p{L}\p{N}&]/u.test(p)) pieces.push(' ');
+      afterScript = false;
+    }
     if (glue) {
       if (/^[ \t\n\r]*$/.test(p)) return;
       p = p.replace(/^[ \t\n\r]+/, '');
@@ -163,7 +170,8 @@ function htmlToPages(html) {
   /** @param {string} m */
   const addMark = (m) => {
     while (pieces.length && /^[ \t\n\r]*$/.test(pieces[pieces.length - 1])) pieces.pop();
-    if (pieces.length) pieces[pieces.length - 1] = pieces[pieces.length - 1].replace(/[ \t\n\r]+$/, '');
+    if (pieces.length) pieces[pieces.length - 1] = pieces[pieces.length - 1].trimEnd();
+    afterScript = false;
     pieces.push(m);
     glue = true;
   };
@@ -221,11 +229,11 @@ function htmlToPages(html) {
     else if (name === 'sup' || name === 'sub') {
       // 10<sup>5</sup> is 10^5; a letter or digit right after the closing tag would run into it
       if (!closing) addMark(name === 'sup' ? '^' : '_');
-      else if (/[\p{L}\p{N}]/u.test(src[i] || '')) add(' ');
+      else afterScript = true;
     } else if (BLOCK.has(name)) add('\n');
     else if (!INLINE.has(name)) add(' '); // table cells, formula parts and the like are separate
   }
-  if (textFrom < n) pieces.push(src.slice(textFrom));
+  if (textFrom < n) add(src.slice(textFrom));
   const text = decodeEntities(pieces.join(''));
   /** @type {string[]} */
   const parts = [];

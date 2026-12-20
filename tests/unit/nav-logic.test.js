@@ -39,3 +39,9 @@ test('roleIcon and typeIcon: one icon per role, our subagents look like the role
   assert.equal(roles.roleIcon({ id: 'custom', emoji: 'rocket' }), 'rocket');
   assert.equal(roles.roleIcon({ id: 'custom', emoji: '🚀' }), 'star');
 });
+
+test('Research appears beside Tasks',()=>{
+ const items=N.pageItems([...NAMES,'research'],{...LABELS,research:['Research','R']},'research',0,'grid');
+ assert.equal(items.find(i=>i.on).label,'Research');
+ assert.equal(N.VIEW_ICONS.research,'search');
+});

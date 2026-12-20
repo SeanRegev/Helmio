@@ -202,6 +202,30 @@ Filter it to the current project or show all projects.
 
 ![The board with four columns: Needs you, Working, Done and Stopped, with agent cards in each](docs/images/board.png)
 
+### Research
+
+Open **Research** with `Ctrl+Shift+R`. Pick a space, name the project and choose Claude or Codex to lead.
+Tell the lead what interests you. Edit the draft alongside its terminal. You can approve a question with weak checks.
+Read the proposed jobs, levels, dependencies and field rules. Edit them before approving the plan.
+
+Choose 10, 20 or 40 weekly points per tool. Other agents on those accounts count too.
+At the limit, new jobs wait while work already underway can finish. With missing weekly limits the fallback
+is 40 jobs. **Continue** after a budget stop grants a fresh allowance. Closing the window leaves the core running.
+
+For phone use, try `/rc` in a Claude lead terminal and leave the computer on. Ask the lead for the run status.
+The commands `approve question`, `approve plan`, `pause` and `continue` must be separate messages.
+Phone delivery of these commands and Codex remote access have not been verified. Use the desktop for level 5 decisions.
+
+Search words and date filters go to arXiv, Semantic Scholar and Crossref. OpenAlex is optional.
+Its key is stored in plain text in the local app settings. Search with public terms only.
+Helmio does not add account names, email addresses or project paths to searches. Open paper downloads
+send a publication identifier or use the open PDF address. To add a PDF yourself, paste its full local path.
+
+Expand a finding to read its quote and page. A matching quote alone cannot prove the claim.
+Higher levels ask a second agent. A same-tool review is labelled. Judge methods only from full text.
+Review rejected findings, disagreements and failed searches before relying on the summary.
+**Research more** keeps earlier evidence and opens the question again. Files are in the space's `research` folder.
+
 ### Tasks and the review gate
 
 `Ctrl+Shift+K` opens **Tasks**. Write a task with a title, the details, and a difficulty from ◆1 to ◆5. The
@@ -551,6 +575,7 @@ On macOS use `Cmd` where it says `Ctrl`.
 | `Ctrl+Shift+D` | Dashboards |
 | `Ctrl+Shift+U` | Dashboards, at the Usage section: cost and tokens per agent, space and day |
 | `Ctrl+Shift+K` | Tasks |
+| `Ctrl+Shift+R` | Research |
 | `Ctrl+Shift+Y` | Activity drawer for the focused agent (`Cmd` on macOS) |
 | `Ctrl+,` | Settings |
 | `F2` | Rename the focused agent, or change its role |

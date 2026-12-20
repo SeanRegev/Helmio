@@ -14,7 +14,7 @@ const RENDERER = path.join(__dirname, '..', '..', 'packages', 'app', 'src', 'ren
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cc-settings-'));
 
 test('defaults: dark, 13px, the terminal font, all notifications, sound on, agents use the claude.ai login, Opus advisor', () => {
-  assert.deepEqual(validateSettings({}), { theme: 'dark', terminalFontSize: 13, terminalFontFamily: DEFAULT_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, tools: null, customTools: [] });
+  assert.deepEqual(validateSettings({}), { theme: 'dark', terminalFontSize: 13, terminalFontFamily: DEFAULT_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, openAlexKey: '', tools: null, customTools: [] });
   assert.equal(DEFAULTS.useSubscription, true);
   assert.equal(DEFAULTS.showCodeburnSuggestions, true);
   assert.deepEqual(validateSettings(null), { ...DEFAULTS });
@@ -29,7 +29,7 @@ test('the default font is the one terminal.js uses', async () => {
 
 test('valid values are kept, unknown keys are dropped', () => {
   const s = validateSettings({ theme: 'light', terminalFontSize: 18, terminalFontFamily: 'Fira Code', notifications: 'needs_you', sound: false, useSubscription: false, advisor: 'sonnet', showCodeburnSuggestions: false, evil: 1, __proto__: { x: 1 } });
-  assert.deepEqual(s, { theme: 'light', terminalFontSize: 18, terminalFontFamily: 'Fira Code', notifications: 'needs_you', sound: false, useSubscription: false, advisor: 'sonnet', showCodeburnSuggestions: false, tools: null, customTools: [] });
+  assert.deepEqual(s, { theme: 'light', terminalFontSize: 18, terminalFontFamily: 'Fira Code', notifications: 'needs_you', sound: false, useSubscription: false, advisor: 'sonnet', showCodeburnSuggestions: false, openAlexKey: '', tools: null, customTools: [] });
 });
 
 test('wrong types and unknown enum values fall back to the default', () => {

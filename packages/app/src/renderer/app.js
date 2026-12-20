@@ -25,6 +25,8 @@ import { openUsageSection } from './views/usage.js';
 import { layoutSwitch, pageNav } from './components/nav.js';
 import { LAYOUTS } from './components/nav-logic.js';
 import { createTasksView } from './views/tasks.js';
+import { createResearchView } from './views/research.js';
+import { terminalTarget } from './components/research-logic.js';
 import { createToolsView } from './views/tools.js';
 import { dialogTools, settleMarks, startTools, toolsList } from './components/tools.js';
 import { usageMeter, contextGauge, limitWarning } from './components/usage.js';
@@ -647,14 +649,15 @@ function renderChrome() {
 
 // ---------- views (Grid, Board, Tasks, Inbox, Library, Dashboards); components/nav.js draws the buttons ----------
 /** @type {import('./context.js').ViewName[]} */
-const VIEW_NAMES = ['terminals', 'grid', 'board', 'inbox', 'tasks', 'library', 'tools', 'dashboards'];
+const VIEW_NAMES = ['terminals', 'grid', 'board', 'inbox', 'tasks', 'research', 'library', 'tools', 'dashboards'];
 /** Terminals, Grid or Board: where the Agents page returns to. */
 let lastLayout = 'terminals';
 const VIEW_FACTORIES = /** @type {Record<string, (ctx: any) => import('./context.js').View>} */ ({
   grid: createGridView, board: createBoardView, inbox: createInboxView, library: createLibraryView, dashboards: createDashboardsView,
-  tasks: createTasksView, tools: createToolsView,
+  tasks: createTasksView, tools: createToolsView, research: createResearchView,
 });
 const VIEW_LABELS = /** @type {Record<string, [string, string]>} */ ({
+  research: ['Research', 'R'],
   terminals: ['Terminals', 'T'], grid: ['Grid', 'G'], board: ['Board', 'B'], inbox: ['Inbox', 'A'], library: ['Library', 'L'], dashboards: ['Dashboards', 'D'], tasks: ['Tasks', 'K'], tools: ['Tools', 'O'],
 });
 /** @type {Map<string, import('./context.js').View>} */
@@ -905,7 +908,7 @@ window.addEventListener('keydown', (ev) => {
     if (!inTerminal) return; // native copy/paste in inputs
     ev.preventDefault();
     ev.stopPropagation();
-    const id = focusedId();
+    const id = terminalTarget(document.activeElement?.closest('.term-slot'), focusedId());
     const v = id && S.views.get(id);
     if (!v) return;
     if (sc.action === 'copy' && v.hasSelection()) navigator.clipboard.writeText(v.getSelection()).catch(() => {});

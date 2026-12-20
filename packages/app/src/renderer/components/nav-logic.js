@@ -6,6 +6,7 @@ export const LAYOUTS = Object.freeze(['terminals', 'grid', 'board']);
 
 /** Icon of each page and layout (dom.js ICONS). @type {Record<string, string>} */
 export const VIEW_ICONS = Object.freeze({
+  research: 'search',
   agents: 'terminal', inbox: 'inbox', tasks: 'tasks', library: 'library', tools: 'tools', dashboards: 'usage', terminals: 'pane', grid: 'grid', board: 'board',
 });
 

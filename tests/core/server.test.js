@@ -140,8 +140,9 @@ test('client.startCore starts a detached core once, and findCore finds it', asyn
   c.close();
 });
 
-test('research methods exist but say they are not ready yet', async (t) => {
+test('research methods list projects and reject missing projects', async (t) => {
   const core = await startCore();
   t.after(() => core.dispose());
-  await assert.rejects(core.client.call('research.list', {}), (e) => e.code === 'not_implemented' && /not ready yet/.test(e.message));
+  assert.deepEqual(await core.client.call('research.list', {}), []);
+  await assert.rejects(core.client.call('research.get', { id: 'missing' }), { code: 'bad_request' });
 });

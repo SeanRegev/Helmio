@@ -478,6 +478,7 @@ function startOk(cps, kinds, first) {
     if (j < 0) return true;
     const v = cps[j];
     const kv = kinds[j];
+    if (kv === DIGIT && CJK_NUMBER_WORDS.has(cF)) return false;
     if (group) {
       if (kv === LETTER || kv === MARK) return true;
       if (SENTENCE_PUNCT.has(v) || CLOSE_BRACKETS.has(v)) return true;
@@ -531,6 +532,7 @@ function endOk(cps, kinds, last) {
     const v = cps[j];
     if (kL === DIGIT) {
       const kv = kinds[j];
+      if (CJK_NUMBER_WORDS.has(v)) return false;
       return kv === LETTER || SENTENCE_PUNCT.has(v) || OPEN_BRACKETS.has(v) || CLOSE_BRACKETS.has(v) || isQuoteCp(v) || v === 0x2014;
     }
     if (kL === LETTER || kL === MARK) return !isCodeMark(v);

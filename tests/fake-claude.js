@@ -141,7 +141,26 @@ fs.appendFileSync(transcript, JSON.stringify({ type: 'assistant', timestamp: new
 process.stdout.write('FAKE CLAUDE READY\r\n');
 fire('SessionStart', { source: get('--resume') ? 'resume' : 'startup' });
 setImmediate(() => runStatusLine(null)); // after the constants below are set
-if (prompt && /statusline:\d/.test(prompt)) {
+function fakeMcp(text) {
+  setImmediate(async () => {
+    const calls = JSON.parse(Buffer.from(text.split('fake-mcp:')[1].split(/\s/)[0], 'base64url').toString());
+    for (const [name, args] of calls) {
+      const response = await fetch(process.env.CC_CORE_URL + '/mcp?agent=' + encodeURIComponent(process.env.CC_AGENT_ID), {
+        method: 'POST', headers: { 'x-cc-token': process.env.CC_TOKEN, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })
+      });
+      const result = await response.json();
+      if (result.error || result.result?.isError) throw Error('Fake MCP call failed: ' + name);
+    }
+    fire('Stop', {});
+  });
+}
+if (prompt && prompt.includes('fake-mcp:')) {
+  fakeMcp(prompt);
+} else if (process.env.CC_FAKE_RESEARCH === '1') {
+  // The integration test supplies the agent's calls when its project is ready.
+  fire('UserPromptSubmit', { prompt });
+} else if (prompt && /statusline:\d/.test(prompt)) {
   setImmediate(() => runStatusLine(Number(/statusline:(\d+)/.exec(prompt)[1]), prompt));
 } else if (prompt && /subagents:\d/.test(prompt) && !/layout:/.test(prompt)) {
   setImmediate(() => runSubagents(prompt)); // after the constants below are set
@@ -165,6 +184,7 @@ if (prompt && /statusline:\d/.test(prompt)) {
 
 function onLine(line) {
   const text = line.trim();
+  if (process.env.CC_FAKE_RESEARCH === '1' && text.startsWith('fake-mcp:')) return fakeMcp(text);
   if (text === '/exit') { fire('SessionEnd', { reason: 'exit' }); process.exit(0); }
   process.stdout.write(`GOT: ${text}\r\n`);
   if (/statusline:\d/.test(text)) { runStatusLine(Number(/statusline:(\d+)/.exec(text)[1]), text); return; }

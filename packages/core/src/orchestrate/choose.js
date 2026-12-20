@@ -129,4 +129,9 @@ function choose({ row, tools, usage, now = Date.now() }) {
 /** Two digits for small scores, so that 0.32 and 0.35 do not read the same. @param {number} n */
 const short = (n) => (n < 1 ? n.toFixed(2) : n.toFixed(1));
 
-module.exports = { LEVELS, PICKS, levelRow, usedOf, score, atLimit, choose };
+/** Research can supply learned chances without changing the coding table. */
+function withPass(row, pass) {
+  return { ...row, claude: { ...row.claude, pass: pass.claude ?? row.claude.pass },
+    codex: { ...row.codex, pass: pass.codex ?? row.codex.pass } };
+}
+module.exports = { LEVELS, PICKS, levelRow, usedOf, score, atLimit, choose, withPass };

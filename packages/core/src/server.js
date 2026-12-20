@@ -103,9 +103,8 @@ function needAgent(core, p) {
   core.getAgent(p.agentId);
   return p;
 }
-// v9: research mode's methods are in the contract before they are built; a later task replaces these.
 for (const m of METHODS) {
-  if (m.startsWith('research.') && !(m in HANDLERS)) HANDLERS[m] = () => { throw new RpcError(ERRORS.NOT_IMPLEMENTED, 'research is not ready yet'); };
+  if (m.startsWith('research.')) HANDLERS[m] = (core, p) => core.research[m.slice(9)](p);
 }
 for (const m of METHODS) if (!(m in HANDLERS)) throw new Error(`server is missing protocol method ${m}`);
 

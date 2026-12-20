@@ -1,3 +1,9 @@
+---
+type: reference
+status: active
+tags: [architecture, core, renderer, research-mode]
+relatedTo: [packages/shared/protocol.js, docs/superpowers/specs/2026-12-19-research-mode-part-1-design.md]
+---
 # Helmio architecture
 
 A desktop app that shows all your Claude Code sessions in one window. Windows first, then macOS and Linux.
@@ -346,6 +352,23 @@ run codeburn first); the card appears once no dialog is open, as a non-modal car
 goes through `ctx.createAgent` (the same `agents.create` path as the New agent dialog): Sonnet, `mode: default`, a prompt
 that marks the suggestion as data to evaluate. The mock core returns nothing unless a test seeds it, and the test helpers set
 `CC_CODEBURN` to a command that does not exist, so no test runs the real codeburn.
+
+## Research mode and contract v9
+
+The core owns research state. The app calls `research.*` and listens for `research.changed`.
+The lead has a real terminal. Only its own UserPromptSubmit hook can issue a conversation command.
+The app can also approve, pause, continue and decide on a level 5 job. The core supplies agent roles internally.
+The delegate checks the active agent and job before it accepts a tool call.
+
+In `packages/core/src/research`, projects.js stores the index in `<CC_HOME>/research.json` and writes
+question.md, plan.json, papers, findings.jsonl and results.md under each project's directory.
+The runner restores interrupted jobs, shares space capacity with coding tasks and records attempt outcomes
+in research-results.jsonl. Research learns separate chances for each kind, tool and level. Coding estimates stay fixed.
+The runner uses weekly account readings and falls back to a job count when readings are missing.
+
+Papers.js performs searches and downloads. PDF text comes from a child process with time and memory limits.
+The core matches quotes against its own stored text. A second agent can judge support. Findings retain their
+round and review status. A research summary is labelled unchecked and links back to its evidence.
 
 ## Milestones
 

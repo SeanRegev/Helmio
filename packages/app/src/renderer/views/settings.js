@@ -12,11 +12,11 @@ import { roleOf, isMain } from '../roles.js';
 import { updateInfo } from '../components/update-banner.js';
 
 /**
- * @typedef {{theme:'dark'|'light'|'system', terminalFontSize:number, terminalFontFamily:string, notifications:'all'|'needs_you'|'off', sound:boolean, useSubscription:boolean, advisor:'opus'|'sonnet'|'off', showCodeburnSuggestions:boolean, tools:{claude:boolean, codex:boolean, custom:boolean}|null, customTools:{id:string, name:string, command:string}[]}} UiSettings
+ * @typedef {{theme:'dark'|'light'|'system', terminalFontSize:number, terminalFontFamily:string, notifications:'all'|'needs_you'|'off', sound:boolean, useSubscription:boolean, advisor:'opus'|'sonnet'|'off', showCodeburnSuggestions:boolean, openAlexKey:string, tools:{claude:boolean, codex:boolean, custom:boolean}|null, customTools:{id:string, name:string, command:string}[]}} UiSettings
  */
 
 /** @type {UiSettings} */
-const DEFAULTS = { theme: 'dark', terminalFontSize: 13, terminalFontFamily: TERMINAL_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, tools: null, customTools: [] };
+const DEFAULTS = { theme: 'dark', terminalFontSize: 13, terminalFontFamily: TERMINAL_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, openAlexKey: '', tools: null, customTools: [] };
 /** @type {UiSettings} */
 let current = { ...DEFAULTS };
 let subscribed = false;
@@ -290,6 +290,10 @@ export function openSettingsDialog(ctx) {
         preview),
       h('section', { class: 'set-section' }, h('h3', { class: 'set-title' }, 'Notifications'), notif,
         h('label', { class: 'check' }, sound, h('span', null, 'Play a sound with notifications'))),
+      h('label', { class: 'field' }, 'OpenAlex key (optional, saved locally)',
+        h('input', { type: 'password', autocomplete: 'off', placeholder: s0.openAlexKey ? 'Saved' : 'Off',
+          onchange: e => change({ openAlexKey: e.target.value }) }),
+        s0.openAlexKey && h('button', { type: 'button', class: 'btn', onclick: () => change({ openAlexKey: '' }) }, 'Clear key')),
       h('section', { class: 'set-section' }, h('h3', { class: 'set-title' }, 'Tools'),
         h('div', { class: 'quit-row' }, h('button', { type: 'button', class: 'btn', id: 'set-tools', onclick: () => { closeModal(); ctx.setView('tools'); } }, 'Open Tools'),
           h('span', { class: 'hint' }, 'Mark the tools you have, see if they are ready, and add your own.'))),

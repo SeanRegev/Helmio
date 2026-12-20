@@ -34,6 +34,7 @@ const { External } = require('./external');
 const { StatusLine } = require('./statusline');
 const { Worktrees } = require('./orchestrate/worktree');
 const { Tasks } = require('./orchestrate/tasks');
+const { Projects } = require('./research/projects');
 const { Review } = require('./orchestrate/review');
 const { Loadout } = require('./loadout');
 const { Dashboards } = require('./dashboards');
@@ -205,6 +206,7 @@ class Core extends EventEmitter {
     // v5 (M5): worktrees (track A), tasks + routing (B), review gate (C), loadout (D)
     this.worktrees = new Worktrees(this);
     this.tasks = new Tasks(this);
+    this.research = new Projects(this);
     this.review = new Review(this);
     this.loadout = new Loadout(this);
     this.delegate = new Delegate(this); // agents that start agents
@@ -248,6 +250,7 @@ class Core extends EventEmitter {
     this.worktrees.start();
     this.review.start();
     this.tasks.start();
+    this.research.start();
     this.checkLogin();
   }
 
@@ -344,6 +347,9 @@ class Core extends EventEmitter {
     try { ctx = this.activity.onHook(id, event, payload) || {}; } catch { /* the log never breaks status */ }
     // One of Claude's hidden helpers ended (see Activity): it changes nothing the user sees.
     if (ctx.internal) return true;
+    if (this.agents.get(id)?.research) {
+      try { this.research.runner.onHook(id, event, payload); } catch { /* a missing folder must not block status */ }
+    }
     try { this.tasks.onHook(id, event, payload); } catch { /* v5 (track B): tasks never break status */ }
     try { this.delegate.onHook(id, event, payload); } catch { /* nor does this */ }
     try { this.review.onHook(id, event, payload); } catch { /* v5 (track C): the review gate never breaks status */ }
@@ -676,7 +682,7 @@ class Core extends EventEmitter {
 
   /**
    * @param {any} params agents.create
-   * @param {{createdBy?: string, picked?: any}} [opts] only from inside the core: the agent that asked for it, '' for the
+   * @param {{createdBy?: string, picked?: any, research?: any}} [opts] only from inside the core: the agent that asked for it, '' for the
    *   task queue; picked: why this tool (orchestrate/choose.js)
    */
   agentsCreate(params, opts = {}) {
@@ -732,6 +738,12 @@ class Core extends EventEmitter {
       ...(opts.createdBy === undefined ? {} : { createdBy: opts.createdBy }),
       ...(opts.picked ? { picked: opts.picked } : {}),
     };
+    if (opts.research) {
+      agent.research = opts.research;
+      agent.cwd = this.research.project(opts.research.projectId).dir;
+      agent.role = roleOf('research');
+      agent.mode = 'plan';
+    }
     if (params.worktree) agent.worktree = cwd;
     if (made) agent.branch = made.branch;
     const demoted = role.id === 'main' ? this.demoteMain(space.id) : [];
@@ -802,6 +814,7 @@ class Core extends EventEmitter {
     const changed = new Set();
     const bySpace = new Map();
     for (const a of this.agents.values()) {
+      if (a.research) continue;
       const r = normalizeRole(a.role);
       if (!r) { a.role = roleOf('worker'); changed.add(a); } else if (JSON.stringify(r) !== JSON.stringify(a.role)) { a.role = r; changed.add(a); }
       if (!bySpace.has(a.spaceId)) bySpace.set(a.spaceId, []);
@@ -828,6 +841,7 @@ class Core extends EventEmitter {
     }
     let role = agent.role;
     if (params.role !== undefined) {
+      if (agent.research) throw new RpcError(ERRORS.BAD_REQUEST, 'Research agents keep their role.');
       const r = normalizeRole(params.role);
       if (!r) throw new RpcError(ERRORS.BAD_REQUEST, 'role must be { id } with a known id, or { id: "custom", label }');
       role = r;
@@ -878,7 +892,9 @@ class Core extends EventEmitter {
     const neverRan = codex && !agent.sessionId && /^Could not start /.test((before && before.detail) || '');
     const sl = this.statusLineLaunch(agent); // also writes the hook launcher, which Codex uses too
     let more = { args: /** @type {string[]} */ ([]), settingsPath: sl.settingsPath };
-    try { more = this.delegate.launchFor(agent, sl.settingsPath); } catch { /* the agent starts without the tools */ }
+    try { more = this.delegate.launchFor(agent, sl.settingsPath); } catch (error) {
+      if (agent.research) throw error;
+    }
     const prompt = resume ? opts.prompt || '' : [agent.prompt, opts.prompt].filter(Boolean).join('\n\n');
     const args = custom ? [] : codex
       ? codexArgs(agent, { resume: opts.resume && !neverRan, launcher: path.join(this.home, launcherName()), prompt: agent.prompt, followUp: opts.prompt, extra: more.args })
@@ -886,7 +902,7 @@ class Core extends EventEmitter {
     // Extra flags go before the prompt, which stays the last argument.
     const at = !custom && prompt ? args.length - 1 : args.length;
     if (!codex && !custom) args.splice(at, 0, ...more.args);
-    if (!codex && !custom) try { args.splice(at, 0, ...this.loadout.launchArgs(agent)); } catch { /* a broken loadout never blocks a launch */ }
+    if (!agent.research && !codex && !custom) try { args.splice(at, 0, ...this.loadout.launchArgs(agent)); } catch { /* a broken loadout never blocks a launch */ }
     // Main starts with our ready-made subagents.
     const crew = !codex && !custom && agent.role && agent.role.id === 'main' ? crewArgs(this.spaces.get(agent.spaceId), this.uiSettings()) : [];
     const now = Date.now();
@@ -1066,6 +1082,7 @@ class Core extends EventEmitter {
     try { this.activity.onRemove(agent.id); } catch { /* best effort */ }
     try { this.statusline.onRemove(agent.id); } catch { /* best effort */ }
     try { this.tasks.onAgentRemoved(agent.id); } catch { /* best effort */ }
+    if (agent.research) this.research.runner.onAgentRemoved(agent.id);
     try { this.loadout.onSpaceIdle(agent.spaceId); } catch { /* best effort */ }
     this.broadcast('agent.removed', { id: agent.id });
     for (const a of promoted) this.broadcast('agent.updated', { agent: a });
@@ -1198,6 +1215,7 @@ class Core extends EventEmitter {
     try { this.external.shutdown(); } catch { /* best effort */ }
     try { this.statusline.shutdown(); } catch { /* best effort */ }
     try { this.tasks.shutdown(); } catch { /* best effort */ }
+    this.research.shutdown();
     try { this.review.shutdown(); } catch { /* best effort */ }
     try { this.worktrees.shutdown(); } catch { /* best effort */ }
     try { this.loadout.dispose(); } catch { /* best effort */ }

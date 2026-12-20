@@ -1,0 +1,22 @@
+.research-view { padding: 16px 20px; gap: 14px; overflow: hidden; }
+.rs-body { overflow: auto; flex: 1; padding: 2px 5px 24px; }
+.rs-body, .rs-stack, .rs-panel { display: flex; flex-direction: column; gap: 12px; }
+.rs-body > *, .rs-stack > * { flex-shrink: 0; }
+.rs-create { margin: 5vh auto; width: min(100%, 470px); }
+.rs-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.rs-step { padding: 8px 14px; border-bottom: 2px solid var(--line-soft); color: var(--muted); }
+.rs-step.now { border-color: var(--accent); color: var(--text); font-weight: 650; }
+.rs-step.done { color: var(--accent); }
+.rs-panel { background: var(--panel); padding: 16px; border-radius: var(--radius); border: 1px solid var(--line-soft); min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.research-view h3 { margin: 0; font-size: 15px; }
+.research-view small { display: block; color: var(--muted); font-size: 12px; }
+.research-view :is(input, textarea, select) { font: inherit; color: var(--text); background: var(--card); padding: 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm); min-width: 0; max-width: 100%; }
+.research-view input { flex: 1 1 auto; }
+.research-view button { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.rs-question { display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 14px; }
+.rs-term { height: clamp(320px, 52vh, 780px); overflow: hidden; position: relative; min-width: 0; }
+.rs-term > * { height: 100%; width: 100%; }
+.rs-job, .research-passage { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.research-passage summary { cursor: pointer; }
+.research-passage blockquote { margin: 8px 0; padding: 10px; border-left: 3px solid var(--accent); background: var(--card); white-space: pre-wrap; }
+@media (max-width: 1040px) { .rs-question { grid-template-columns: minmax(0, 1fr); } }
