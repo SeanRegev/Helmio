@@ -26,7 +26,7 @@ import { layoutSwitch, pageNav, researchNav } from './components/nav.js';
 import { LAYOUTS } from './components/nav-logic.js';
 import { createTasksView } from './views/tasks.js';
 import { createResearchView } from './views/research.js';
-import { RESEARCH_VIEWS, currentPage, modeOf, projectsOf, researchPages, terminalTarget } from './components/research-logic.js';
+import { RESEARCH_VIEWS, currentPage, modeOf, pageAfter, projectsOf, researchPages, terminalTarget } from './components/research-logic.js';
 import { createToolsView } from './views/tools.js';
 import { dialogTools, settleMarks, startTools, toolsList } from './components/tools.js';
 import { usageMeter, contextGauge, limitWarning } from './components/usage.js';
@@ -366,7 +366,9 @@ client.on('space.changed', (/** @type {any} */ d) => {
 client.on('research.changed', (/** @type {any} */ d) => {
   if (!d || !d.project || !S.projects) return; // not loaded yet: research.list brings it
   const i = S.projects.findIndex((p) => p.id === d.project.id);
+  const page = pageAfter(S.page, S.projects[i], d.project);
   if (i >= 0) S.projects[i] = d.project; else S.projects.push(d.project);
+  if (page !== S.page) { S.page = page; saveUi(); }
   scheduleRender();
 });
 client.on('notify', (/** @type {any} */ n) => {

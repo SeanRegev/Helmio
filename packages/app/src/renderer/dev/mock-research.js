@@ -9,6 +9,12 @@ function researchMethods({broadcast,methods}) {
     broadcast('research.changed', {project:p});
     return p;
   }
+  // The real table and the real score, with both tools ready and nothing used yet.
+  function pick(level) {
+    const row=levelRow(null,level);
+    const {pick,scores,lower}=weigh({row,tools:{claude:{ok:true,why:''},codex:{ok:true,why:''}},usage:{}});
+    return {...pick,scores,lower,fixed:row.pick!=='auto'};
+  }
   return {
     'research.list': () => [...all.values()],
     'research.get': ({id}) => {
@@ -31,15 +37,10 @@ function researchMethods({broadcast,methods}) {
     'research.approveQuestion':({id,text}) => change(all.get(id),{state:'plan',question:{text,checks:[]},
       plan:{jobs:[{id:'a',goal:'Read evidence',kind:'read',why:'Compare studies',level:4,after:[],state:'waiting'}],rules:[]}}),
     'research.setPlan':({id,jobs,rules,budget})=>change(all.get(id),{plan:{jobs,rules},budget}),
-    // The real table and the real score, with both tools ready and nothing used yet.
-    'research.scores':({id,jobs})=>(jobs||all.get(id).plan?.jobs||[]).map(j=>{
-      const row=levelRow(null,j.level);
-      const {pick,scores,lower}=weigh({row,tools:{claude:{ok:true,why:''},codex:{ok:true,why:''}},usage:{}});
-      return {jobId:j.id,level:j.level,...pick,scores,lower,fixed:row.pick!=='auto'};
-    }),
+    'research.scores':({id,jobs})=>(jobs||all.get(id).plan?.jobs||[]).map(j=>({jobId:j.id,level:j.level,...pick(j.level)})),
     'research.approvePlan':({id})=>{
       const p=all.get(id);
-      p.plan.jobs[0].state='running';
+      Object.assign(p.plan.jobs[0],{state:'running',picked:pick(p.plan.jobs[0].level)});
       setTimeout(()=>{
         p.plan.jobs[0].state='done';
         change(p,{state:'done',results:{answer:'Longer sleep',strength:'mixed',findingIds:['f'],directions:[]},

@@ -21,7 +21,7 @@ for(const theme of ['dark','light'])test('Research from question to another roun
  await wait('#research-switch:not(:disabled)');
  await app.click('#research-switch');
  await wait('#research-name');
- await app.click('#research-name');await app.insertText('Sleep');
+ await app.evaluate("document.querySelector('#research-name').focus()");await app.insertText('Sleep');
  await app.click('#research-create');
  await app.waitFor("document.querySelector('#research-question')?.value==='Why sleep?'");
  await app.evaluate("document.querySelector('#research-question').value='What helps sleep?'");

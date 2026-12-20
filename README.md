@@ -210,6 +210,10 @@ Press **New research**, name the project and choose Claude or Codex to lead.
 Tell the lead what interests you. Edit the draft alongside its terminal. You can approve a question with weak checks.
 Read the proposed jobs, levels, dependencies and field rules. Edit them before approving the plan.
 
+The plan is a table. Each job shows who would do it now and the score of Claude and of Codex. The lower score wins: how much of your
+plan one try uses, divided by the chance it passes and by how much of your plan is left. Change a level and the scores change with it.
+From level 3 another agent checks the work, and the check goes to the other tool. While the jobs run, the table keeps the scores each job started with.
+
 Research uses a recent Claude Code with `--restricted` or Codex CLI with support for the
 [research settings](https://developers.openai.com/codex/config-reference/). Claude gets Read, Grep,
 Glob and the Helmio tools for its role. Codex starts read-only with shell commands, web search,

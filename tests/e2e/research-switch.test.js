@@ -37,7 +37,7 @@ async function boot(t, o = {}) {
     await app.click('#research-create');
     await app.waitFor(`document.querySelector('#research-question')?.value === 'Why sleep?'`);
   };
-  return { app, mock, snap, pages, mode, saves, project };
+  return { app, mock, home, snap, pages, mode, saves, project };
 }
 
 test('on and off: the pages change, the last page of each mode comes back, and the keyboard works', { timeout: 90000 }, async (t) => {
@@ -73,8 +73,8 @@ test('on and off: the pages change, the last page of each mode comes back, and t
   assert.deepEqual(await saves(), [['cc-dashboard', true], ['cc-dashboard', null], ['cc-dashboard', true]]);
 });
 
-test('each space remembers its own switch, also after a reload', { timeout: 90000 }, async (t) => {
-  const { app, snap, mode, saves } = await boot(t);
+test('each space remembers its own switch, also after a reload and a restart', { timeout: 120000 }, async (t) => {
+  const { app, home, snap, mode, saves } = await boot(t);
   await app.click('#research-switch');
   await mode(true);
   await app.click('.space[data-space="storefront"]');
@@ -84,11 +84,22 @@ test('each space remembers its own switch, also after a reload', { timeout: 9000
   await mode(true);
   assert.equal((await snap()).view, 'research');
   await app.waitFor(`document.documentElement.dataset.mode === 'research'`);
-  await app.evaluate('void setTimeout(() => location.reload(), 0)');
+  await app.send('Page.reload'); // not location.reload(): main.js blocks every navigation that the page itself starts
   await app.waitFor(`performance.getEntriesByType('navigation')[0].type === 'reload' && window.__cc.snapshot().currentSpace === 'cc-dashboard'`, 20000);
   await mode(true);
   assert.equal((await snap()).view, 'research');
   assert.equal((await saves()).length, 1, 'only the click saved anything');
+
+  // a restart of the app: the switch is saved with the space, not in the window
+  await app.close();
+  const again = await launchApp({ env: testEnv({ ccHome: home }), size: '1280x800' });
+  try {
+    await again.waitFor(`document.querySelector('.space[data-space="cc-dashboard"]')`, 20000);
+    await again.click('.space[data-space="cc-dashboard"]');
+    await again.waitFor(`window.__cc.snapshot().research && window.__cc.snapshot().view === 'research'`);
+    await again.click('.space[data-space="storefront"]');
+    await again.waitFor(`!window.__cc.snapshot().research`);
+  } finally { await again.close(); }
 });
 
 test('shortcuts: Ctrl+Shift+R turns it on, a coding page turns to coding without changing the saved switch', { timeout: 90000 }, async (t) => {

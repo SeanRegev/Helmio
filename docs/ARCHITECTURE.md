@@ -396,6 +396,8 @@ round and review status. A research summary is labelled unchecked and links back
 The switch beside the logo is `Space.settings.research`. It changes only what the app shows. With it on, app.js shows the
 research pages (`researchPages` in research-logic.js) and this space's research agents. Opening an agent or page of the other
 mode turns the view without saving it (`S.peek`). Picking the space again returns to the saved mode.
+A page the user picked stays until the project goes back to its question (`pageAfter`). The job tables in views/research.js show only
+numbers from the core: `research.scores` for jobs that have not started, `picked` for the others.
 
 ## Milestones
 

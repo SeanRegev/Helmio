@@ -42,6 +42,9 @@ const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms)
  * @param {{env?: NodeJS.ProcessEnv, size?: string, args?: string[], timeoutMs?: number}} [o]
  */
 async function launchApp(o = {}) {
+  // index.html loads xterm.js from this folder's own node_modules. In a git worktree without one, Electron itself is still
+  // found in the parent checkout, and then every terminal fails for no visible reason.
+  if (!fs.existsSync(path.join(APP_DIR, 'node_modules', '@xterm', 'xterm', 'lib', 'xterm.js'))) throw new Error(`no packages in ${APP_DIR}: run npm ci there first`);
   const electron = /** @type {string} */ (/** @type {unknown} */ (require('electron')));
   const port = await freePort();
   // CC_CODEBURN: never the real `codeburn` (a core the app starts would run it for the suggestions pop-up).

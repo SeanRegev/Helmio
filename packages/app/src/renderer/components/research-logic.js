@@ -1,4 +1,6 @@
 // @ts-check
+import { modelLabel } from '../logic.js';
+
 export function steps(project) {
   const at = { question: 0, planning: 1, plan: 1, running: 2, paused: 2, done: 3 }[project.state];
   return ['Question','Plan','Research','Results'].map((label,i) => ({
@@ -56,6 +58,88 @@ export function findingLabel(f, project) {
     checked:'Checked by '+checker, disputed:'Disputed', rejected:'Rejected' }[f.status] || 'Unchecked';
   return label + (f.round < project.round ? ' · made for an earlier question' : '');
 }
+/**
+ * The page the user picked, after a project changed. A project that goes back to its question needs the user there,
+ * so the pick is dropped and the page follows the work again.
+ * @param {{project:string, page:string}|null} page @param {any} old @param {any} now
+ */
+export function pageAfter(page, old, now) {
+  return page && page.project === now.id && old && old.state !== 'question' && now.state === 'question' ? null : page;
+}
+
+/** The heading of a page and the line under it. @returns {[string, string]} */
+export function pageHead(page, project) {
+  if (firstThis(page, project)) return [PAGES.find(([id]) => id === page)[1], ''];
+  const s = project.state;
+  if (page === 'question') return s === 'question'
+    ? ['What do you want to find out?', 'Start vague. Nothing big runs until you approve the question.']
+    : ['Your research question', 'You approved it. To ask a new one, use Research more on the Results page.'];
+  if (page === 'plan') return s === 'planning' ? ['An agent is writing the plan', 'It appears here when it is ready. Nothing else runs before you approve it.']
+    : s === 'plan' ? ['Is this the right plan?', 'Change a level to see who would do the job. The agents start when you approve.']
+    : ['The approved plan', 'To change the plan, use Research more when the jobs are done.'];
+  if (page === 'research') return s === 'running' ? ['Your agents are researching', 'You can close the window. They keep working until they finish or reach your limit.']
+    : s === 'paused' ? ['The research is paused', 'Nothing new starts until you press Continue.'] : ['The research is done', 'The answer is on the Results page.'];
+  if (page === 'results') return ['What the research found', 'Agents wrote this. Open the passages before you rely on it.'];
+  return ['Papers', 'What to read, best first.'];
+}
+
+// ---------- jobs: who does them, and the scores behind it. The numbers come from the core (research.scores, job.picked). ----------
+export const SCORE_LINE = 'The lower score wins: how much of your plan one try uses, divided by the chance it passes and by how much of your plan is left.';
+export const CHECK_LINE = 'From level 3, another agent checks the work. The check goes to the other tool than the one that did the work, whatever the scores say.';
+const TOOLS = {claude:'Claude',codex:'Codex'};
+const KINDS = {find:'Find papers',read:'Read papers',trust:'Judge trust',theory:'Check the theory',gaps:'Find gaps',directions:'Suggest directions'};
+export const KIND_CHOICES = Object.freeze(Object.entries(KINDS));
+export function kindName(kind) { return KINDS[kind] || String(kind || ''); }
+
+/** Like the core's own text: two digits for small scores. @param {number} n */
+const scoreText = n => n < 1 ? n.toFixed(2) : n.toFixed(1);
+/** Claude's and Codex's score for the table. @param {any} pick a ResearchPick; null: not known yet */
+export function scoreCells(pick) {
+  const s = pick?.scores;
+  return ['claude','codex'].map(tool => {
+    const n = s?.[tool], lower = pick?.lower === tool;
+    if (!pick) return {tool, text:'…', lower:false, note:''};
+    if (typeof n !== 'number') return {tool, text:'–', lower:false, note: s ? 'cannot run' : ''};
+    return {tool, text:scoreText(n), lower, note: !lower ? '' : s.claude === s.codex ? 'wins the tie' : 'lower'};
+  });
+}
+const isLimit = pick => /usage limit/.test(pick?.wait || '');
+/** Who takes a job, in words. @param {any} pick a ResearchPick; null: not known yet @param {number} level */
+export function pickText(pick, level) {
+  if (!pick) return {who:'…', model:'', why:'', wait:false};
+  if (pick.wait) return {who: isLimit(pick) ? 'Waiting: usage limit' : 'Waiting', model:'', why:'Waits for '+pick.wait+'.', wait:true};
+  const who = TOOLS[pick.tool];
+  return {who, model:[modelLabel(pick.model),pick.effort].filter(Boolean).join(', '), wait:false,
+    why: pick.why || (pick.fixed ? `The difficulty table always uses ${who} at level ${level}.` : `Only ${who} can run now.`)};
+}
+/** The numbers of the jobs this one waits for. Users never see raw job ids. @param {any[]} jobs @param {string[]} after */
+export function waitsFor(jobs, after) {
+  return jobs.flatMap((j,i) => after.includes(j.id) ? [i+1] : []).join(', ') || '–';
+}
+/** @param {any[]} jobs @param {any} job @param {any} pick who would take a waiting job now */
+export function jobState(jobs, job, pick) {
+  const open = job.after.filter(id => jobs.some(j => j.id === id && !['done','unresolved'].includes(j.state)));
+  const waiting = open.length ? 'waiting for '+waitsFor(jobs, open) : isLimit(pick) ? 'waiting: usage limit' : 'waiting';
+  return {running:{text:'running',mark:'●',tone:'info'}, checking:{text:'being checked',mark:'◐',tone:'info'},
+    user:{text:'needs you',mark:'!',tone:'warn'}, done:{text:'done',mark:'✓',tone:'ok'},
+    unresolved:{text:'not resolved',mark:'✕',tone:'bad'}}[job.state] || {text:waiting,mark:'○',tone:''};
+}
+
+// ---------- badges: a sign and words, so that the colour is never the only difference ----------
+export function adviceBadge(advice) {
+  return {read:{text:'Read fully',mark:'✓',tone:'ok'}, skim:{text:'Skim',mark:'◐',tone:'info'},
+    skip:{text:'Skip',mark:'✕',tone:'bad'}}[advice] || {text:'Not rated',mark:'○',tone:''};
+}
+export function findingBadge(f, project) {
+  const [mark,tone] = {quote_ok:['◐','info'], checked:['✓','ok'], disputed:['!','warn'], rejected:['✕','bad']}[f.status] || ['○',''];
+  return {text:findingLabel(f, project), mark, tone};
+}
+/** One of the four checks of a question. */
+export function checkBadge(check) {
+  const name = {narrow:'Narrow enough',evidence:'You can get the evidence',open:'Not clearly answered already',care:'You care about it'}[check.id] || check.id;
+  return {name, ...({met:{text:'Good',mark:'✓',tone:'ok'}, weak:{text:'Weak',mark:'!',tone:'warn'}}[check.state] || {text:'Still open',mark:'○',tone:''})};
+}
+
 export function levelChoices(job) { return [1,2,3,4,5]; }
 export function sameForm(a,b) {
   return a?.id === b.id && a.round === b.round && a.state === b.state;
