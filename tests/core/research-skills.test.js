@@ -43,3 +43,19 @@ test('adapted skills keep their credit',()=>{
  }
  assert.match(s,/original|Adapted from/);
 });
+
+test('without a shell Codex receives the bundled guides in its prompt',t=>{
+ const {core,call}=fixture(t);
+ const p=call('create',{spaceId:core.spacesList()[0].id,name:'Sleep',lead:'codex'});
+ const db=core.research;
+ assert.ok(core.agents.get(p.leadId).prompt.includes(read('shape-question','SKILL.md')));
+ const planner=db.spawn(p,'planner',{tool:'codex'},'Plan the question.');
+ assert.ok(planner.prompt.includes(read('plan-research','SKILL.md')));
+ assert.ok(planner.prompt.includes(read('rules','ml.md')));
+ const j={kind:'gaps',id:'g',goal:'Look for gaps'};
+ p.plan={jobs:[j],rules:[]};
+ const agent=db.spawn(p,'job',{tool:'codex'},db.runner.prompt(p,j,false)+'x'.repeat(6000),j.id);
+ for(const name of skills.gaps)assert.ok(agent.prompt.includes(read(name,'SKILL.md')));
+ assert.match(agent.prompt,/Look for gaps/);
+ assert.ok(agent.prompt.length<6000);
+});

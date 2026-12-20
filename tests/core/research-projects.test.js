@@ -90,3 +90,17 @@ test('a round archive cannot redirect writes or overwrite an existing folder',t=
  assert.throws(()=>call('again',{id:p.id}));
  assert.deepEqual(fs.readdirSync(dir),[]);
 });
+
+test('a junction cannot redirect round exports or paper writes',t=>{
+ const {home,core,create,call}=fixture(t),p=create();
+ const outside=path.join(home,'other');
+ fs.mkdirSync(outside);
+ p.state='done';
+ fs.symlinkSync(outside,path.join(p.dir,'round-1'),'junction');
+ assert.throws(()=>call('again',{id:p.id}));
+ fs.renameSync(path.join(p.dir,'papers'),path.join(p.dir,'saved-papers'));
+ fs.symlinkSync(outside,path.join(p.dir,'papers'),'junction');
+ assert.throws(()=>core.research.save(p));
+ assert.throws(()=>core.research.library.store(p.dir,{id:'arxiv-123'},['Paper']));
+ assert.deepEqual(fs.readdirSync(outside),[]);
+});

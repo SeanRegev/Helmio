@@ -208,6 +208,14 @@ Open **Research** with `Ctrl+Shift+R`. Pick a space, name the project and choose
 Tell the lead what interests you. Edit the draft alongside its terminal. You can approve a question with weak checks.
 Read the proposed jobs, levels, dependencies and field rules. Edit them before approving the plan.
 
+Research uses a recent Claude Code with `--restricted` or Codex CLI with support for the
+[research settings](https://developers.openai.com/codex/config-reference/). Claude gets Read, Grep,
+Glob and the Helmio tools for its role. Codex starts read-only with shell commands, web search,
+apps, plugins and subagents turned off. It has a separate Codex home so it does not load your
+usual MCP servers. You may need to sign in there and trust Helmio's hooks once. Keep this home
+free of extra servers. Codex has no equivalent of Claude's strict tool list. Other built-in
+tools and settings managed by your organization may still apply.
+
 Choose 10, 20 or 40 weekly points per tool. Other agents on those accounts count too.
 At the limit, new jobs wait while work already underway can finish. With missing weekly limits the fallback
 is 40 jobs. **Continue** after a budget stop grants a fresh allowance. Closing the window leaves the core running.

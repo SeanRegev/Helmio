@@ -162,7 +162,12 @@ class Delegate {
     if (agent.provider === 'codex') {
       const url = `${this.core.coreUrl}/mcp?agent=${encodeURIComponent(agent.id)}`;
       const modes = own ? own.map(n => [n, 'approve']) : [['create_agent', ask ? 'prompt' : 'approve'], ...QUIET_TOOLS.map((n) => [n, 'approve'])];
-      return done(['-c', `mcp_servers.${SERVER}={url=${JSON.stringify(url)},env_http_headers={x-cc-token="CC_TOKEN"},tool_timeout_sec=${TIMEOUT_S.codex},`
+      // Codex merges MCP tables. Core.agentEnv isolates its user config, and
+      // empty root markers keep it from loading the parent space's config.
+      const limits = own ? ['--disable', 'shell_tool', '--disable', 'apps', '--disable', 'plugins', '--disable', 'multi_agent',
+        '-c', 'web_search="disabled"', '-c', 'project_root_markers=[]'] : [];
+      return done([...limits, '-c', `mcp_servers.${SERVER}={url=${JSON.stringify(url)},env_http_headers={x-cc-token="CC_TOKEN"},tool_timeout_sec=${TIMEOUT_S.codex},`
+        + (own ? `enabled_tools=${JSON.stringify(own)},` : '')
         + `tools={${modes.map(([n, m]) => `${n}={approval_mode="${m}"}`).join(',')}}}`]);
     }
     // The token and the agent come from the agent's environment, so the file holds no secret.
@@ -175,7 +180,9 @@ class Delegate {
     if (own) settings.permissions = { allow: own.map(rule), deny: ['Edit','Write','NotebookEdit','Bash','Agent','Task','WebFetch','WebSearch'] };
     const file = settingsPath.replace(/\.json$/, own ? '-research-' + agent.id + '.json' : ask ? '-agents-ask.json' : '-agents.json');
     write(file, settings);
-    return done([`--mcp-config=${mcp}`, ...(own ? ['--strict-mcp-config'] : [])], file);
+    // --tools sets the full built-in list, including on resume. The settings
+    // rules grant only this part's MCP calls without a permission prompt.
+    return done([`--mcp-config=${mcp}`, ...(own ? ['--restricted', '--tools=Read,Grep,Glob', '--strict-mcp-config'] : [])], file);
   }
 
   // ---- what the core tells us ----------------------------------------------------------------

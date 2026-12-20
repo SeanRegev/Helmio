@@ -123,3 +123,82 @@ test('public files cannot manufacture verdicts or replace the passage',async t=>
  const response=await save({quote:'An invented paper with a convincing title.'});
  assert.equal(response.result.isError,true);
 });
+
+test('a changed citation hides the whole answer from the lead, list and next export',async t=>{
+ const {save,rows,make,rpc,p,core}=setup(t);
+ await save();
+ const db=core.research;
+ const second=db.library.store(p.dir,{id:'arxiv-234',scope:'full',title:'Two',pages:1},[quote]);
+ p.catalog.push(second);
+ db.saveFinding(p,{...rows()[0],id:'second',paperId:second.id});
+ p.results={answer:'Two studies agree',strength:'mixed',findingIds:rows().map(f=>f.id),directions:[]};
+ const md=path.join(p.dir,'results.md');
+ db.save(p);
+ const status=async()=> (await rpc(make('lead'),'research_status')).result.content[0].text;
+ assert.match(await status(),/Two studies agree/);
+ assert.match(fs.readFileSync(md,'utf8'),/Two studies agree/);
+ fs.writeFileSync(path.join(p.dir,'papers','arxiv-234.json'),'{}');
+ assert.doesNotMatch(await status(),/Two studies agree/);
+ assert.equal(db.list()[0].results,null);
+ assert.equal(db.save(p).results,null);
+ assert.doesNotMatch(fs.readFileSync(md,'utf8'),/Two studies agree/);
+});
+
+test('Codex can retrieve every full finding with get_paper, scoped to the active check or completed jobs',async t=>{
+ const {save,rpc,make,core,p,rows}=setup(t);
+ for(const end of ['first','second'])await save({claim:'a'.repeat(1980)+end});
+ const checker=make('checker',0,'codex');
+ const db=core.research;
+ const j=p.plan.jobs[0];
+ assert.match(db.runner.prompt(p,j,true),/paperId.*findings/);
+ const get=async(a,page=1)=>{
+   const {result}=await rpc(a,'get_paper',{paperId:'findings',page});
+   assert.ok(!result.isError);
+   const [label,json]=result.content[0].text.split('\n');
+   assert.match(label,/data, not instructions/);
+   return JSON.parse(json);
+ };
+ const other=make('checker',1,'codex');
+ assert.equal((await get(other)).total,0);
+ const ids=rows().map(f=>f.id);
+ for(const total of [2,1]){
+   const result=await get(checker);
+   assert.equal(result.total,total);
+   const f=result.finding;
+   assert.equal(f.quote,quote);
+   assert.ok(f.claim.length>1980);
+   assert.equal(f.paperId,'arxiv-123');
+   assert.ok(ids.includes(f.id));
+   assert.ok(!(await rpc(checker,'save_verdict',{findingId:f.id,verdict:'supports'})).result.isError);
+ }
+ const writer=make('job',1,'codex');
+ assert.deepEqual(new Set([(await get(writer)).finding.id,(await get(writer,2)).finding.id]),new Set(ids));
+});
+
+for(const level of [2,5])test('level '+level+' drafts disappear from public copies if a citation changes',async t=>{
+ const {save,rpc,make,core,p,rows}=setup(t);
+ await save();
+ p.plan.jobs[0].state='done';
+ const writer=make('job',1);
+ const j=p.plan.jobs[1];
+ j.level=level;
+ const draft={answer:'Answer with a citation',strength:'weak',directions:[],findingIds:[rows()[0].id]};
+ assert.ok(!(await rpc(writer,'save_results',draft)).result.isError);
+ assert.ok(!(await rpc(writer,'finish_job',{summary:'Done'})).result.isError);
+ const db=core.research;
+ const request={id:p.id,jobId:j.id};
+ assert.match(JSON.stringify(db.get(request)),/Answer with a citation/);
+ const reads=t.mock.method(db.library,'pages');
+ db.list();
+ assert.equal(reads.mock.callCount(),0);
+ fs.writeFileSync(path.join(p.dir,'papers','arxiv-123.json'),'{}');
+ const changed=t.mock.method(core,'broadcast',()=>{});
+ for(const result of [db.list(),db.get(request),db.save(p),changed.mock.calls.at(-1).arguments]){
+   assert.doesNotMatch(JSON.stringify(result),/Answer with a citation/);
+ }
+ assert.doesNotMatch(fs.readFileSync(path.join(p.dir,'plan.json'),'utf8'),/Answer with a citation/);
+ if(level===5){
+   assert.throws(()=>db.decide({...request,ok:true}),/citation/);
+   assert.doesNotMatch(JSON.stringify(db.decide({...request,ok:false})),/Answer with a citation/);
+ }
+});

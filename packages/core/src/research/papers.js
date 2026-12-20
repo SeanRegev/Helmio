@@ -23,9 +23,13 @@ const clock={now:Date.now,sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms))
 
 /** Convert the small Atom subset returned by arXiv. Bound each entry before parsing fields. */
 function atomEntries(xml){
-  if(!/<feed\b/i.test(xml)) throw Error('Invalid feed');
-  return xml.split(/<entry\b[^>]*>/i).slice(1,51).map(raw=>{
-    const entry=raw.slice(0,60000);
+  if(!/<feed\b/i.test(xml)||!xml.includes('</feed>')) throw Error('Invalid feed');
+  // Split on the tag name alone. Looking for a closing angle at every start
+  // can scan a malformed feed thousands of times.
+  return xml.split(/<entry\b/i,51).slice(1).map(raw=>{
+    const start=raw.indexOf('>'), end=raw.indexOf('</entry>');
+    if(start<0||end<=start||end>60000||raw.indexOf('<')<start)throw Error('Invalid entry');
+    const entry=raw.slice(start+1,end);
     const field=tag=>{
       const start=entry.search(new RegExp('<'+tag+'(?:\\s|>)','i'));
       if(start<0)return '';
@@ -49,10 +53,19 @@ function records(service,buf){
     date:x.publicationDate||x.year,abstract:x.abstract,url:x.url,pdf:x.openAccessPdf?.url
   }));
   return body.results.slice(0,50).map(x=>{
-    const words=[];
-    for(const [word,positions] of Object.entries(x.abstract_inverted_index||{})){
-      for(const pos of positions) if(Number.isInteger(pos)&&pos>=0&&pos<3000)words[pos]=word;
+    const words=[], index=x.abstract_inverted_index??{};
+    if(typeof index!=='object'||Array.isArray(index))throw Error('Invalid abstract');
+    let length=0;
+    for(const [word,positions] of Object.entries(index)){
+      if(!Array.isArray(positions))throw Error('Invalid abstract');
+      for(const pos of positions){
+        length+=word.length+(pos===0?0:1);
+        if(!Number.isInteger(pos)||pos<0||pos>=3000||words[pos]!==undefined||length>30000)
+          throw Error('Invalid abstract');
+        words[pos]=word;
+      }
     }
+    if(words.includes(undefined))throw Error('Invalid abstract');
     return {title:x.title,doi:x.doi,date:x.publication_date||x.publication_year,url:x.id,
       abstract:words.join(' '),pdf:x.best_oa_location?.pdf_url};
   });
@@ -191,4 +204,4 @@ class Papers {
     return this.store(dir,{...metadata({title:path.basename(file)}),id:'file-'+hash(data),scope:'full'},pages);
   }
 }
-module.exports={Papers};
+module.exports={Papers,records};

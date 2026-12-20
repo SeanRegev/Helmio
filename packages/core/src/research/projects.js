@@ -8,7 +8,7 @@ const {writeFileAtomic,readJson}=require('../store');
 const {RpcError}=require('../errors');
 const {Papers}=require('./papers');
 const {planError}=require('./rules');
-const {Runner}=require('./runner');
+const {Runner,skills}=require('./runner');
 
 function need(ok,message='That action is not available at this step.'){
   if(!ok)throw new RpcError('bad_request',message);
@@ -42,8 +42,14 @@ class Projects {
     this.runner.start();
   }
   shutdown(){this.runner.shutdown();}
-  list({spaceId}={}){
+  // Only the runner and storage use live project objects.
+  all({spaceId}={}){
     return [...this.projects.values()].filter(p=>!spaceId||p.spaceId===spaceId);
+  }
+  list(params={}){
+    // The picker only needs project metadata. Leave answers to get(), so
+    // refreshing the list never reads all the projects' papers.
+    return this.all(params).map(p=>this.published(p,[]));
   }
   project(id,...states){
     const p=this.projects.get(id);
@@ -75,6 +81,16 @@ class Projects {
   }
   spawn(p,part,pick,prompt,jobId=''){
     this.checkFolder(p);
+    if(pick.tool==='codex'){
+      // Shell access is off. Supply trusted guides directly from the app.
+      const kind=p.plan?.jobs.find(j=>j.id===jobId)?.kind;
+      const names=part==='lead'?['shape-question']:part==='planner'?['plan-research']:part==='job'?skills[kind]:[];
+      const read=(...parts)=>fs.readFileSync(path.join(__dirname,'skills',...parts),'utf8');
+      const guides=names.map(name=>read(name,'SKILL.md'));
+      if(part==='planner')guides.push(read('rules','ml.md'));
+      prompt=['Use the guides and data here in place of local files. Use only the available tools.',
+        ...guides,prompt].join('\n').slice(0,5900);
+    }
     return this.core.agentsCreate({name:p.name.slice(0,30)+' '+part,spaceId:p.spaceId,provider:pick.tool,
       model:pick.model,effort:pick.effort,mode:'plan',role:{id:'research'},prompt},
       {research:{projectId:p.id,part,jobId},createdBy:part==='lead'?undefined:''});
@@ -82,8 +98,19 @@ class Projects {
   get({id}){
     const project=this.project(id);
     const findings=this.findings(project);
-    const invalid=project.results?.findingIds.some(id=>!findings.some(f=>f.id===id&&['quote_ok','disputed','checked'].includes(f.status)));
-    return {project:invalid?{...project,results:null}:project,papers:project.catalog,findings};
+    return {project:this.published(project,findings),papers:project.catalog,findings};
+  }
+  citations(answer,findings){
+    const ids=new Set(answer.findingIds);
+    const rows=findings.filter(f=>ids.has(f.id)&&['quote_ok','disputed','checked'].includes(f.status));
+    return rows.length===ids.size?rows:[];
+  }
+  published(p,findings){
+    const invalid=answer=>answer&&!this.citations(answer,findings).length;
+    const results=invalid(p.results)?null:p.results;
+    if(!p.plan?.jobs.some(j=>invalid(j.draft)))return results===p.results?p:{...p,results};
+    const jobs=p.plan.jobs.map(j=>invalid(j.draft)?{...j,draft:null}:j);
+    return {...p,results,plan:{...p.plan,jobs}};
   }
   findings(p){
     // The readable JSONL is an export. Only the private index can attest to a verdict.
@@ -116,8 +143,10 @@ class Projects {
     this.checkFolder(p);
     p.updatedAt=Date.now();
     writeFileAtomic(path.join(p.dir,'question.md'),plain(p.question.text)+'\n\n'+p.question.checks.map(c=>'- '+c.id+' ('+c.state+') '+plain(c.why)).join('\n'));
-    writeFileAtomic(path.join(p.dir,'plan.json'),json(p.plan));
-    const rows=p.results?this.findings(p).filter(f=>p.results.findingIds.includes(f.id)&&['quote_ok','disputed','checked'].includes(f.status)):[];
+    const findings=p.results||p.plan?.jobs.some(j=>j.draft)?this.findings(p):[];
+    const project=this.published(p,findings);
+    writeFileAtomic(path.join(p.dir,'plan.json'),json(project.plan));
+    const rows=project.results?this.citations(project.results,findings):[];
     const evidence=rows.map(f=>{
       const paper=p.catalog.find(x=>x.id===f.paperId);
       const label=f.status==='quote_ok'?'Quote found, claim not checked':f.status;
@@ -131,9 +160,9 @@ class Projects {
       '## Searches',...p.searches.map(s=>plain(s.query)+' · '+s.count+' papers. Failed services · '+s.failed.join(', '))
     ].join('\n\n'):'';
     writeFileAtomic(path.join(p.dir,'results.md'),answer);
-    writeFileAtomic(this.index,json(this.list().map(project=>({...project,records:this.records.get(project.id)||[]}))));
-    this.core.broadcast('research.changed',{project:p});
-    return p;
+    writeFileAtomic(this.index,json(this.all().map(project=>({...project,records:this.records.get(project.id)||[]}))));
+    this.core.broadcast('research.changed',{project});
+    return project;
   }
   approveQuestion({id,text}){
     const p=this.project(id,'question');
@@ -188,9 +217,10 @@ class Projects {
     need(j?.state==='user');
     const yes=ok??({'approve':true,'reject':false})[decision];
     need(typeof yes==='boolean');
+    if(yes&&j.draft)need(this.citations(j.draft,this.findings(p)).length,'A citation changed. Reject this draft and try again.');
     j.userNote=tidy(note);
     this.runner.decide(p,j,yes);
-    return p;
+    return this.get({id}).project;
   }
   again({id,text}){
     const p=this.project(id,'done');

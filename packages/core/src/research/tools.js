@@ -74,7 +74,7 @@ async function call(agent,name,a){
     return lib.pages(p.dir,paper.id,paper.digest);
   };
   switch(name){
-    case 'research_status':return require('./words').status(p);
+    case 'research_status':return require('./words').status(db.get({id:p.id}).project);
     case 'update_question':
       need(p.state==='question'&&tidy(a.text)&&Array.isArray(a.checks));
       p.question.checks=p.question.checks.map(({id})=>{
@@ -97,8 +97,15 @@ async function call(agent,name,a){
       return data+JSON.stringify({papers:papers.map(({id,title,year,doi})=>({id,title,year,doi})),failed});
     }
     case 'get_paper':{
-      const pages=await load();
       const n=a.page??1;
+      // Real paper IDs always have a service prefix. This virtual document
+      // gives shell-less agents the same scoped records as their prompt.
+      if(a.paperId==='findings'){
+        const refs=db.runner.references(p,j,part==='checker');
+        need(Number.isInteger(n)&&n>=1&&n<=Math.max(1,refs.length),'Page unavailable.');
+        return data+JSON.stringify({total:refs.length,finding:refs[n-1]||null});
+      }
+      const pages=await load();
       need(Number.isInteger(n)&&pages[n-1],'Page unavailable.');
       return data+paper.scope+' page '+n+' of '+pages.length+'\n'+pages[n-1];
     }

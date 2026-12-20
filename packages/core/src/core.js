@@ -46,6 +46,7 @@ const { parsePrompt } = require('./prompt');
  * @typedef {import('./types').Runtime} Runtime
  * @typedef {{id:string, name:string, path:string, createdAt:number}} Space
  * @typedef {{id:string, spaceId:string, name:string, cwd:string, sessionId:string, model?:string, effort?:string,
+ *            provider?:string, research?:{projectId:string,part:string,jobId?:string},
  *            mode?:string, prompt?:string, worktree?:string, branch?:string, taskId?:string, role:Role, createdAt:number}} Agent
  * @typedef {{id:string, label:string, emoji:string}} Role
  */
@@ -901,7 +902,7 @@ class Core extends EventEmitter {
       : claudeArgs(agent, { resume, settingsPath: more.settingsPath, prompt });
     // Extra flags go before the prompt, which stays the last argument.
     const at = !custom && prompt ? args.length - 1 : args.length;
-    if (!codex && !custom) args.splice(at, 0, ...more.args);
+    if (!codex && !custom) args.splice(at, 0, ...more.args, ...(agent.research && prompt ? ['--'] : []));
     if (!agent.research && !codex && !custom) try { args.splice(at, 0, ...this.loadout.launchArgs(agent)); } catch { /* a broken loadout never blocks a launch */ }
     // Main starts with our ready-made subagents.
     const crew = !codex && !custom && agent.role && agent.role.id === 'main' ? crewArgs(this.spaces.get(agent.spaceId), this.uiSettings()) : [];
@@ -1009,6 +1010,19 @@ class Core extends EventEmitter {
     delete env.CC_STATUSLINE;
     delete env.CC_STATUSLINE_DEPTH;
     Object.assign(env, extra);
+    if (agent.research) {
+      delete env.CC_STATUSLINE; // do not relay to a command from project settings
+      if (agent.provider === 'codex') {
+        const home = path.join(this.home, 'research-codex');
+        fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+        if (fs.lstatSync(home).isSymbolicLink()) throw Error('Codex research needs a separate local folder.');
+        if (fs.lstatSync(path.join(agent.cwd, '.codex', 'config.toml'), { throwIfNoEntry: false }))
+          throw Error('Codex research cannot run with a .codex/config.toml in the project.');
+        // On Windows an inherited mixed-case name could win over CODEX_HOME.
+        for (const key of Object.keys(env)) if (key.toUpperCase() === 'CODEX_HOME') delete env[key];
+        env.CODEX_HOME = home;
+      }
+    }
     // Another program sends no hooks: it gets no access to the core.
     if (agent.provider === 'custom') for (const k of ['CC_AGENT_ID', 'CC_CORE_URL', 'CC_TOKEN', 'CC_STATUSLINE']) delete env[k];
     return env;

@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- **Research** helps you shape a question, approve a plan and follow jobs from the desktop. Check quotes,
-  compare findings and start another round. The core keeps the files in your space and resumes interrupted work.
-- Added optional OpenAlex searches and local PDF import. The desktop and core use contract v9.
-
 ## 0.9.0
 
 Includes everything listed under 0.8.0, which had no download of its own.

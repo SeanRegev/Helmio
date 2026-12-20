@@ -359,9 +359,29 @@ The core owns research state. The app calls `research.*` and listens for `resear
 The lead has a real terminal. Only its own UserPromptSubmit hook can issue a conversation command.
 The app can also approve, pause, continue and decide on a level 5 job. The core supplies agent roles internally.
 The delegate checks the active agent and job before it accepts a tool call.
+The prompt gives a short preview. Jobs use `get_paper` with the reserved ID `findings` to page
+through complete findings from finished jobs in this round. Checkers see only their own attempt's
+pending findings. After each verdict the next one moves to page one.
+
+On start and resume, Claude gets an explicit built-in list (Read, Grep and Glob), restricted mode,
+strict MCP configuration and a settings file for its part. The core skips custom loadouts and user
+status commands. Codex gets a read-only sandbox, no approval requests and only its part's tools on
+the Helmio server. It gets the bundled guides in the prompt because shell commands are disabled.
+See the [Codex settings](https://developers.openai.com/codex/config-reference/) and
+[configuration layers](https://developers.openai.com/codex/config-advanced/).
+
+Codex merges server tables. A separate `CODEX_HOME` under `<CC_HOME>/research-codex` keeps the
+usual user configuration out. We never copy login files. Empty project root markers stop discovery
+in parent folders. A local `.codex/config.toml` in the research project blocks launch.
+Codex has no strict built-in tool list or strict MCP switch. Machine policies and any servers added
+to the separate home can still apply. The sandbox limits writes. It does not keep local files secret.
 
 In `packages/core/src/research`, projects.js stores the index in `<CC_HOME>/research.json` and writes
 question.md, plan.json, papers, findings.jsonl and results.md under each project's directory.
+Only the private index supplies verdicts. Before showing an answer, the core checks the stored
+text against the digest for every citation. The Markdown file is a snapshot from the last save.
+The project picker uses `research.list` with results and drafts withheld. Use `research.get` for
+the current answer and drafts. This keeps the picker from reading every project's papers.
 The runner restores interrupted jobs, shares space capacity with coding tasks and records attempt outcomes
 in research-results.jsonl. Research learns separate chances for each kind, tool and level. Coding estimates stay fixed.
 The runner uses weekly account readings and falls back to a job count when readings are missing.
