@@ -12,6 +12,7 @@ import { attachAgentMenu } from '../components/agent-menu.js';
 import { subagentBadge } from '../components/activity.js';
 import { sidebarSubagents } from '../components/subagent-cards.js';
 import { groupExternal, outsideBlock, otherFoldersBlock } from '../components/external.js';
+import { projectName, projectState } from '../components/research-logic.js';
 
 const ALL_KEY = 'cc.sidebar.allSpaces';
 /** "All spaces" mode of the Agents list: a per-viewer convenience, kept in localStorage. */
@@ -24,6 +25,7 @@ function setAllSpaces(on) { allSpaces = on; try { localStorage.setItem(ALL_KEY, 
  * @param {{
  *   spaces: any[], entries: any[], currentSpace: string|null, visible: Set<string>, openTabs: Set<string>,
  *   conn: string, version: string, mod: string, nav: HTMLElement, view: string,
+ *   research?: {projects: any[], current: string, open: (id:string) => void}|null,  research mode: this space's projects
  * }} s
  * @param {{
  *   selectSpace: (id:string) => void, addSpace: () => void, openAgent: (id:string) => void,
@@ -34,8 +36,11 @@ function setAllSpaces(on) { allSpaces = on; try { localStorage.setItem(ALL_KEY, 
 export function renderSidebar(root, s, act, ctx) {
   const counts = spaceCounts(s.entries);
   const space = s.spaces.find((x) => x.id === s.currentSpace) || null;
-  const agents = sortAgents(s.entries.filter((e) => e.agent.spaceId === s.currentSpace));
-  const groups = allSpaces ? groupBySpace(s.entries, s.spaces) : [];
+  // v9: with the Research switch on, only this space's research agents.
+  const research = s.research || null;
+  const everySpace = allSpaces && !research;
+  const agents = sortAgents(s.entries.filter((e) => e.agent.spaceId === s.currentSpace && (!research || e.agent.research)));
+  const groups = everySpace ? groupBySpace(s.entries, s.spaces) : [];
   const scrollTop = root.querySelector('.agent-list')?.scrollTop || 0;
 
   const spaceItems = s.spaces.map((sp) => {
@@ -92,11 +97,11 @@ export function renderSidebar(root, s, act, ctx) {
   // M3 Outside UI: outside sessions per space ("Outside the app (N)") and the ones in no space ("Other folders")
   const outside = ctx ? groupExternal(ctx.external(), s.spaces) : { bySpace: new Map(), other: [] };
   const outsideLi = (/** @type {string} */ sid) => { const b = ctx && outsideBlock(ctx, outside.bySpace.get(sid) || [], sid); return b ? h('li', { class: 'ext-li' }, b) : null; };
-  const extOnly = allSpaces ? s.spaces.filter((sp) => outside.bySpace.has(sp.id) && !groups.some((g) => g.space.id === sp.id)) : [];
+  const extOnly = everySpace ? s.spaces.filter((sp) => outside.bySpace.has(sp.id) && !groups.some((g) => g.space.id === sp.id)) : [];
   const extGroups = extOnly.map((sp) => h('li', { class: 'agent-group', dataset: { space: sp.id } },
     h('div', { class: 'group-head' }, h('span', { class: 'group-name' }, sp.name)), h('ul', { class: 'agent-group-list' }, outsideLi(sp.id))));
-  const curOutside = !allSpaces && s.currentSpace ? outsideLi(s.currentSpace) : null;
-  const otherFolders = ctx ? otherFoldersBlock(ctx, outside.other) : null;
+  const curOutside = !everySpace && !research && s.currentSpace ? outsideLi(s.currentSpace) : null;
+  const otherFolders = ctx && !research ? otherFoldersBlock(ctx, outside.other) : null;
 
   const groupedItems = groups.map((g) => h('li', { class: 'agent-group', dataset: { space: g.space.id } },
     h('div', { class: 'group-head' }, h('span', { class: 'group-name' }, g.space.name), h('span', { class: 'group-count' }, String(g.entries.length))),
@@ -119,19 +124,30 @@ export function renderSidebar(root, s, act, ctx) {
         : h('button', { class: 'sb-empty', onclick: act.addSpace }, icon('folder'), h('span', null, 'Add a project folder to start')),
     ),
 
+    research ? h('section', { class: 'sb-section sb-research' },
+      h('div', { class: 'sb-head' }, h('span', { class: 'sb-title' }, 'Research projects')),
+      h('button', { class: 'new-agent', id: 'new-research', onclick: act.newAgent, disabled: !s.spaces.length },
+        icon('plus'), h('span', null, 'New research'), kbd(s.mod, 'T')),
+      research.projects.length
+        ? h('ul', { class: 'project-list' }, research.projects.map((p) => h('li', null, h('button', {
+          type: 'button', class: `project-item${p.id === research.current ? ' on' : ''}`, id: `project-${p.id}`, dataset: { project: p.id },
+          'aria-current': p.id === research.current ? 'true' : undefined, title: projectName(p), onclick: () => research.open(p.id),
+        }, h('span', { class: 'project-name' }, projectName(p)), h('span', { class: 'project-state' }, projectState(p))))))
+        : h('div', { class: 'sb-hint' }, 'No research in this space yet.')) : null,
+
     h('section', { class: 'sb-section sb-agents' },
       h('div', { class: 'sb-head' },
-        h('span', { class: 'sb-title' }, 'Agents'),
-        h('div', { class: 'seg-mini', role: 'group', 'aria-label': 'Which agents to list' },
+        h('span', { class: 'sb-title' }, research ? 'Research agents' : 'Agents'),
+        research ? null : h('div', { class: 'seg-mini', role: 'group', 'aria-label': 'Which agents to list' },
           h('button', { class: allSpaces ? '' : 'on', type: 'button', id: 'agents-this-space', 'aria-pressed': String(!allSpaces), title: 'Agents of the selected space', onclick: () => { setAllSpaces(false); ctx ? ctx.render() : null; } }, 'This space'),
           h('button', { class: allSpaces ? 'on' : '', type: 'button', id: 'agents-all-spaces', 'aria-pressed': String(allSpaces), title: 'Every agent, grouped by space, needs-you first', onclick: () => { setAllSpaces(true); ctx ? ctx.render() : null; } }, 'All spaces'))),
-      h('button', { class: 'new-agent', id: 'new-agent', onclick: act.newAgent, disabled: !s.spaces.length },
+      research ? null : h('button', { class: 'new-agent', id: 'new-agent', onclick: act.newAgent, disabled: !s.spaces.length },
         icon('plus'), h('span', null, 'New agent'), kbd(s.mod, 'T')),
-      allSpaces && (groups.length || extGroups.length)
+      everySpace && (groups.length || extGroups.length)
         ? h('ul', { class: 'agent-list grouped' }, groupedItems, extGroups)
-        : !allSpaces && (agents.length || curOutside)
+        : !everySpace && (agents.length || curOutside)
         ? h('ul', { class: 'agent-list' }, cards, curOutside)
-        : h('div', { class: 'sb-hint' }, allSpaces ? 'No agents yet.' : space ? 'No agents in this space yet.' : s.spaces.length ? 'Pick a space to see its agents.' : 'No spaces yet.'),
+        : h('div', { class: 'sb-hint' }, research ? 'No research agents yet.' : everySpace ? 'No agents yet.' : space ? 'No agents in this space yet.' : s.spaces.length ? 'Pick a space to see its agents.' : 'No spaces yet.'),
     ),
 
     otherFolders,

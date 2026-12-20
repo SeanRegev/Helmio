@@ -1,5 +1,6 @@
 // @ts-check
 'use strict';
+const {levelRow,weigh}=require('../../../../core/src/orchestrate/choose');
 /** Simulate the lead, planner and worker for the renderer's mock core. */
 function researchMethods({broadcast,methods}) {
   const all = new Map();
@@ -23,12 +24,19 @@ function researchMethods({broadcast,methods}) {
       const p = {id,name,spaceId,leadId,state:'question',question:{text:'',checks:[]},round:1,budget:20,
         spent:{claude:0,codex:0,jobs:0},papers:[],findings:[],searches:[]};
       all.set(id,p);
+      change(p,{createdAt:Date.now()});
       setTimeout(()=>change(p,{question:{text:'Why sleep?',checks:[{id:'care',why:'Ask the user',state:'open'}]}}),350);
       return p;
     },
     'research.approveQuestion':({id,text}) => change(all.get(id),{state:'plan',question:{text,checks:[]},
       plan:{jobs:[{id:'a',goal:'Read evidence',kind:'read',why:'Compare studies',level:4,after:[],state:'waiting'}],rules:[]}}),
     'research.setPlan':({id,jobs,rules,budget})=>change(all.get(id),{plan:{jobs,rules},budget}),
+    // The real table and the real score, with both tools ready and nothing used yet.
+    'research.scores':({id,jobs})=>(jobs||all.get(id).plan?.jobs||[]).map(j=>{
+      const row=levelRow(null,j.level);
+      const {pick,scores,lower}=weigh({row,tools:{claude:{ok:true,why:''},codex:{ok:true,why:''}},usage:{}});
+      return {jobId:j.id,level:j.level,...pick,scores,lower,fixed:row.pick!=='auto'};
+    }),
     'research.approvePlan':({id})=>{
       const p=all.get(id);
       p.plan.jobs[0].state='running';

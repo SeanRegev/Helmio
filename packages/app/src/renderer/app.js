@@ -22,11 +22,11 @@ import { createInboxView } from './views/inbox.js';
 import { createLibraryView } from './views/library.js';
 import { createDashboardsView } from './views/dashboards.js';
 import { openUsageSection } from './views/usage.js';
-import { layoutSwitch, pageNav } from './components/nav.js';
+import { layoutSwitch, pageNav, researchNav } from './components/nav.js';
 import { LAYOUTS } from './components/nav-logic.js';
 import { createTasksView } from './views/tasks.js';
 import { createResearchView } from './views/research.js';
-import { terminalTarget } from './components/research-logic.js';
+import { RESEARCH_VIEWS, currentPage, modeOf, projectsOf, researchPages, terminalTarget } from './components/research-logic.js';
 import { createToolsView } from './views/tools.js';
 import { dialogTools, settleMarks, startTools, toolsList } from './components/tools.js';
 import { usageMeter, contextGauge, limitWarning } from './components/usage.js';
@@ -83,6 +83,18 @@ const S = {
   usage: null,
   /** @type {Map<string, any>} v5: Task id → Task (every space) */
   tasks: new Map(),
+  /** @type {any[]|null} v9: research projects (every space), null until research.list answers */
+  projects: null,
+  /** @type {{space: string, on: boolean}|null} v9: shown in the other mode for now, without changing the saved switch (modeOf) */
+  peek: null,
+  /** @type {Record<string, string>} v9: space id → the research project chosen there */
+  chosen: {},
+  /** @type {{project: string, page: string}|null} v9: the research page the user went to; '' follows the work */
+  page: null,
+  /** v9: the form for a new research project is open */
+  starting: false,
+  /** @type {import('./context.js').ViewName} v9: what the Research switch returns to when it goes off */
+  lastCoding: 'terminals',
 };
 /** @type {Set<(agentId: string, entries: any[]) => void>} v3: listeners for new activity lines */
 const activityListeners = new Set();
@@ -94,7 +106,7 @@ const client = new CoreClient({ getConnection: () => bridge.getConnection(), cli
 // ---------- persistence (per-window convenience only) ----------
 function saveUi() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ currentSpace: S.currentSpace, tabs: S.tabs, layout: S.layout, view: S.view }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ currentSpace: S.currentSpace, tabs: S.tabs, layout: S.layout, view: S.view, lastCoding: S.lastCoding, chosen: S.chosen, page: S.page }));
   } catch { /* storage unavailable */ }
 }
 function loadUi() {
@@ -107,6 +119,74 @@ const visibleIds = () => new Set(/** @type {string[]} */ (S.layout.panes.filter(
 const focusedId = () => S.layout.panes[S.layout.focused] || null;
 /** @param {string} id */
 const spaceName = (id) => (S.spaces.find((s) => s.id === id) || {}).name || id;
+
+// ---------- v9: the Research switch (Space.settings.research). It changes only what is shown, never an agent. ----------
+const curSpace = () => S.spaces.find((s) => s.id === S.currentSpace) || null;
+const researchOn = () => modeOf(curSpace(), S.peek);
+/** Is this tab a research agent, or a subagent of one? @param {string|null} id */
+const isResearch = (id) => {
+  const sub = id ? parseSubTabId(id) : null;
+  const e = S.entries.get(sub ? sub.agentId : id || '');
+  return Boolean(e && e.agent.research);
+};
+
+/** Show the current space in this mode. The saved switch stays: only a click on it (setMode) changes that. @param {boolean} on */
+function fitMode(on) {
+  const space = curSpace();
+  S.peek = !space || modeOf(space, null) === on ? null : { space: space.id, on };
+}
+
+/** The user turned the switch: show the other mode's last page now, and save it with the space. @param {boolean} on */
+async function setMode(on) {
+  const space = curSpace();
+  if (!space) return;
+  S.peek = { space: space.id, on };
+  S.starting = false;
+  setView(on ? 'research' : S.lastCoding);
+  const saved = await rpc('spaces.update', { id: space.id, settings: { research: on || null } });
+  if (!saved) return; // rpc said why; the mode stays as shown until the space is left
+  S.spaces = S.spaces.map((s) => (s.id === saved.id ? { ...s, settings: saved.settings } : s));
+  if (S.peek && S.peek.space === saved.id && S.peek.on === modeOf(saved, null)) S.peek = null;
+  scheduleRender();
+}
+
+/** The space or its switch changed by itself: a page of the other mode gives way. */
+function alignView() {
+  const on = researchOn();
+  if (on && (!RESEARCH_VIEWS.includes(S.view) || (S.view === 'terminals' && !isResearch(focusedId())))) setView('research', { quiet: true });
+  else if (!on && S.view === 'research') setView(S.lastCoding, { quiet: true });
+}
+
+/** The research project on screen; null: none, or the form for a new one; undefined: not loaded yet. @returns {any} */
+function researchProject() {
+  if (S.starting) return null;
+  if (!S.projects) return undefined;
+  const list = projectsOf(S.projects, S.currentSpace);
+  return list.find((p) => p.id === S.chosen[S.currentSpace || '']) || list[0] || null;
+}
+function researchPage() {
+  const p = researchProject();
+  const own = S.page && S.page.project === (p ? p.id : '') ? S.page.page : '';
+  return S.starting ? 'question' : own || currentPage(p);
+}
+/** Go to a research page. The page where the work is now keeps following the work. @param {string} page */
+function showResearchPage(page) {
+  S.starting = false;
+  const p = researchProject();
+  S.page = { project: p ? p.id : '', page: page === currentPage(p) ? '' : page };
+  setView('research');
+}
+/** @param {string} id */
+function openProject(id) {
+  S.starting = false;
+  S.page = null;
+  if (S.currentSpace) S.chosen[S.currentSpace] = id;
+  setView('research');
+}
+function startResearch() {
+  S.starting = true;
+  setView('research');
+}
 
 let renderQueued = false;
 function scheduleRender() {
@@ -123,6 +203,8 @@ async function loadAll() {
   client.call('usage.get').then((u) => { S.usage = u || null; scheduleRender(); }, () => {});
   // v5: tasks load in the background too (an older core has no tasks.list: stays empty).
   client.call('tasks.list', {}).then((list) => { S.tasks = new Map((Array.isArray(list) ? list : []).map((t) => [t.id, t])); scheduleRender(); }, () => {});
+  // v9: research projects too (an older core has no research.list: none).
+  client.call('research.list', {}).then((list) => { S.projects = Array.isArray(list) ? list : []; scheduleRender(); }, () => { S.projects = S.projects || []; scheduleRender(); });
   S.spaces = spaces || [];
   S.entries = new Map((list || []).map((/** @type {any} */ e) => [e.agent.id, e]));
   S.external = Array.isArray(external) ? external : [];
@@ -139,6 +221,9 @@ async function loadAll() {
     const ui = loadUi();
     if (ui && S.spaces.some((s) => s.id === ui.currentSpace)) S.currentSpace = ui.currentSpace;
     if (ui && typeof ui.view === 'string' && VIEW_NAMES.includes(ui.view)) setView(ui.view, { quiet: true });
+    if (ui && VIEW_NAMES.includes(ui.lastCoding) && ui.lastCoding !== 'research') S.lastCoding = ui.lastCoding;
+    if (ui && ui.chosen && typeof ui.chosen === 'object') S.chosen = ui.chosen;
+    if (ui && ui.page && typeof ui.page.page === 'string') S.page = ui.page;
     const tabs = ui && Array.isArray(ui.tabs) ? ui.tabs.filter((/** @type {string} */ id) => (isSubTab(id) ? subTabKept(id) : S.entries.has(id))) : [];
     for (const id of tabs) { if (isSubTab(id)) ensureSubView(id); else ensureView(id); }
     if (ui && ui.layout && Array.isArray(ui.layout.panes)) {
@@ -155,6 +240,7 @@ async function loadAll() {
     const needy = S.spaces.find((s) => counts[s.id] && counts[s.id].needs);
     S.currentSpace = (S.spaces[0] && (needy || S.spaces[0]).id) || null;
   }
+  alignView();
   // After a reconnect the panes are put back on the page, which drops the keyboard focus: keep it where you type.
   const typing = /** @type {HTMLElement|null} */ (workspace.contains(document.activeElement) ? document.activeElement : null);
   layoutPanes();
@@ -271,6 +357,16 @@ client.on('space.changed', (/** @type {any} */ d) => {
   S.spaces = (d && d.spaces) || [];
   if (S.loaded && Boolean(had) !== Boolean(S.spaces.length)) layoutPanes(); // the welcome screen goes or comes
   if (S.currentSpace && !S.spaces.some((s) => s.id === S.currentSpace)) S.currentSpace = S.spaces[0] ? S.spaces[0].id : null;
+  const was = S.view;
+  if (S.loaded) alignView(); // v9: the space went, or its switch was turned in another window
+  if (S.view !== was) layoutPanes();
+  scheduleRender();
+});
+// ---- v9: research projects ----
+client.on('research.changed', (/** @type {any} */ d) => {
+  if (!d || !d.project || !S.projects) return; // not loaded yet: research.list brings it
+  const i = S.projects.findIndex((p) => p.id === d.project.id);
+  if (i >= 0) S.projects[i] = d.project; else S.projects.push(d.project);
   scheduleRender();
 });
 client.on('notify', (/** @type {any} */ n) => {
@@ -337,6 +433,7 @@ function openSubagent(agentId, subagentId) {
   S.layout = showInPane(S.layout, id);
   const space = parentInfo(ctx, agentId).spaceId;
   if (space) S.currentSpace = space;
+  fitMode(isResearch(id));
   if (S.view !== 'terminals') setView('terminals', { quiet: true });
   layoutPanes();
   renderChrome();
@@ -400,6 +497,7 @@ function openAgent(id) {
   ensureView(id);
   S.layout = showInPane(S.layout, id);
   S.currentSpace = e.agent.spaceId;
+  fitMode(isResearch(id)); // v9: turn to the mode this agent belongs to
   if (S.view !== 'terminals') setView('terminals', { quiet: true });
   layoutPanes();
   renderChrome();
@@ -417,6 +515,7 @@ function closeTab(id) {
   if (sv) { sv.dispose(); subViews.delete(id); }
   S.tabs = S.tabs.filter((t) => t !== id);
   S.layout = closeInLayout(S.layout, id, S.tabs);
+  if (researchOn()) alignView(); // v9: no research agent left in the pane: back to the research page
   layoutPanes();
   scheduleRender();
   saveUi();
@@ -425,12 +524,15 @@ function closeTab(id) {
 
 /** @param {string} id */
 function selectTab(id) {
+  const was = researchOn();
   S.layout = showInPane(S.layout, id);
   const e = S.entries.get(id);
   if (e) S.currentSpace = e.agent.spaceId;
   const sp = parseSubTabId(id); // M6 B
   const space = sp && parentInfo(ctx, sp.agentId).spaceId;
   if (space) S.currentSpace = space;
+  fitMode(isResearch(id));
+  if ((was || researchOn()) && S.view !== 'terminals') setView('terminals', { quiet: true });
   layoutPanes();
   renderChrome();
   saveUi();
@@ -572,7 +674,9 @@ const els = {
   tabs: /** @type {HTMLElement} */ (document.getElementById('tabs')),
   actions: /** @type {HTMLElement} */ (document.getElementById('top-actions')),
   sidebar: /** @type {HTMLElement} */ (document.getElementById('sidebar')),
+  mode: /** @type {HTMLButtonElement} */ (document.getElementById('research-switch')),
 };
+els.mode.addEventListener('click', () => setMode(!researchOn()));
 
 let renderCount = 0;
 function renderChrome() {
@@ -585,7 +689,12 @@ function renderChrome() {
   const entries = entriesArr();
 
   // top bar: current space + tabs
-  const space = S.spaces.find((s) => s.id === S.currentSpace);
+  const space = curSpace();
+  const research = researchOn();
+  els.mode.disabled = !space;
+  els.mode.setAttribute('aria-checked', String(research));
+  els.mode.title = !space ? 'Add a space first' : `Research is ${research ? 'on' : 'off'} for ${space.name}. Your agents keep running when you switch.`;
+  if (research) document.documentElement.dataset.mode = 'research'; else delete document.documentElement.dataset.mode;
   mount(els.crumb, space
     ? h('span', { class: 'crumb-space', title: space.path }, icon('folder'), h('span', { class: 'crumb-name' }, space.name))
     : h('span', { class: 'crumb-space muted' }, S.loaded ? 'No space' : '…'));
@@ -610,7 +719,7 @@ function renderChrome() {
       h('button', { class: 'tab-close', title: `Close tab (${MOD}+W); the agent keeps running`, onclick: (/** @type {Event} */ ev) => { ev.stopPropagation(); closeTab(id); } }, icon('close')));
       return tab;
     }),
-    h('button', { class: 'tab-new', title: `New agent (${MOD}+T)`, onclick: newAgent, disabled: !S.spaces.length }, icon('plus')));
+    h('button', { class: 'tab-new', title: `${research ? 'New research' : 'New agent'} (${MOD}+T)`, onclick: newAgent, disabled: !S.spaces.length }, icon('plus')));
   const activeTab = els.tabs.querySelector('.tab.active');
   if (activeTab && /** @type {any} */ (activeTab).scrollIntoView) /** @type {any} */ (activeTab).scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
@@ -620,9 +729,9 @@ function renderChrome() {
   mount(els.actions,
     h('span', { class: 'top-sep', 'aria-hidden': 'true' }),
     usageMeter(ctx), // M4 track B
-    layoutSwitch(nav),
+    research ? null : layoutSwitch(nav),
     needs ? h('button', { class: 'needs-pill', title: 'Open the agent that has waited longest', onclick: openNextNeedy }, `${needs} need${needs === 1 ? 's' : ''} you`) : null,
-    h('button', { class: `icon-btn${split ? ' on' : ''}`, id: 'btn-split', title: `${split ? 'Unsplit' : 'Split'} (${MOD}+\\)`, onclick: doToggleSplit }, icon(split ? 'unsplit' : 'split')),
+    research ? null : h('button', { class: `icon-btn${split ? ' on' : ''}`, id: 'btn-split', title: `${split ? 'Unsplit' : 'Split'} (${MOD}+\\)`, onclick: doToggleSplit }, icon(split ? 'unsplit' : 'split')),
     appMenuButton(ctx));
   document.title = needs ? `(${needs}) Helmio` : 'Helmio';
   activityDrawer.update(); // M3 Activity UI
@@ -630,10 +739,12 @@ function renderChrome() {
 
   renderSidebar(els.sidebar, {
     spaces: S.spaces, entries, currentSpace: S.currentSpace, visible, openTabs: new Set(S.tabs),
-    conn: S.conn, version: S.version, mod: MOD, nav: pageNav(nav), view: S.view,
+    conn: S.conn, version: S.version, mod: MOD, view: S.view,
+    nav: research ? researchNav(researchPages(researchProject(), S.view === 'research' ? researchPage() : ''), showResearchPage) : pageNav(nav),
+    research: research ? { projects: projectsOf(S.projects || [], S.currentSpace), current: (researchProject() || {}).id || '', open: openProject } : null,
   }, {
-    // Picking a space shows its agents as the Grid (the Board filters by space itself, so stay on it).
-    selectSpace: (id) => { ctx.selectSpace(id); if (S.view !== 'grid' && S.view !== 'board') setView('grid'); },
+    // Picking a space shows its agents as the Grid (the Board filters by space itself, so stay on it), or its research.
+    selectSpace: (id) => { ctx.selectSpace(id); if (researchOn()) setView('research'); else if (S.view !== 'grid' && S.view !== 'board') setView('grid'); },
     addSpace, openAgent, newAgent, quickSwitch,
   }, ctx);
 
@@ -679,6 +790,9 @@ function viewInstance(name) {
 /** @param {import('./context.js').ViewName} name @param {{quiet?: boolean}} [opts] quiet: no render/save (caller does it) */
 function setView(name, opts = {}) {
   if (!VIEW_NAMES.includes(name)) return;
+  // v9: a page of the other mode (a shortcut, the Inbox) turns to that mode. Quiet callers did this themselves.
+  if (!opts.quiet) fitMode(name === 'research' || (researchOn() && RESEARCH_VIEWS.includes(name) && (name !== 'terminals' || isResearch(focusedId()))));
+  if (name !== 'research' && !researchOn()) S.lastCoding = name;
   const prev = S.view;
   if (prev !== name && prev !== 'terminals') {
     const pv = viewInstances.get(prev);
@@ -706,10 +820,11 @@ const ctx = {
   rpc: (method, params) => rpc(method, params),
   openAgent: (id) => openAgent(id),
   createAgent: (params) => createAgent(params),
-  newAgent: (spaceId, preset) => { if (spaceId) S.currentSpace = spaceId; newAgent(preset || {}); },
+  newAgent: (spaceId, preset) => { if (spaceId) S.currentSpace = spaceId; fitMode(false); newAgent(preset || {}); }, // only coding pages ask for this
   editAgent: (id) => openAgentEditDialog(ctx, id),
   setView: (name) => setView(name),
-  selectSpace: (id) => { S.currentSpace = id; saveUi(); scheduleRender(); },
+  selectSpace: (id) => { S.currentSpace = id; S.peek = null; S.starting = false; saveUi(); scheduleRender(); },
+  research: { on: researchOn, project: researchProject, page: researchPage, show: showResearchPage, open: openProject, start: startResearch },
   render: () => scheduleRender(),
   toast: (text, kind) => toast(text, kind),
   spaceName: (id) => spaceName(id),
@@ -815,6 +930,7 @@ async function rpc(method, params) {
 /** @param {{prompt?: string}} [preset] e.g. the Library's "Try it" fills in "/skill-name " */
 function newAgent(preset = {}) {
   if (!S.spaces.length) { addSpace(); return; }
+  if (researchOn()) { startResearch(); return; }
   openNewAgentDialog({ tools: dialogTools(ctx), spaces: S.spaces, entries: entriesArr(), spaceId: S.currentSpace, mod: MOD, prompt: preset.prompt, warning: (provider) => limitWarning(ctx, provider) }, async (p) => {
     /** @type {any} */
     const params = { spaceId: p.spaceId, name: p.name };
@@ -849,6 +965,9 @@ async function addSpace() {
   if (space) {
     if (!S.spaces.some((s) => s.id === space.id)) S.spaces = [...S.spaces, space];
     S.currentSpace = space.id;
+    S.peek = null;
+    S.starting = false;
+    alignView();
     settleMarks(ctx);
     saveUi();
     layoutPanes();
@@ -919,6 +1038,7 @@ window.addEventListener('keydown', (ev) => {
   ev.preventDefault();
   ev.stopPropagation();
   if (sc.action === 'view' && sc.view === 'usage') { openUsageSection(ctx); return; }
+  if (sc.action === 'view' && sc.view === 'research' && curSpace() && !researchOn()) { setMode(true); return; } // v9: the shortcut turns the switch on
   if (sc.action === 'view' && sc.view) { setView(/** @type {any} */ (sc.view)); return; }
   if (sc.action === 'settings') { openSettingsDialog(ctx); return; }
   if (sc.action === 'activity') { S.activityFor = toggleTarget(S.activityFor, activityTarget()); scheduleRender(); return; }
@@ -950,7 +1070,7 @@ setInterval(scheduleRender, 20000);
 
 // ---------- debug hook for e2e tests and screenshots (read-only) ----------
 /** @type {any} */ (window).__cc = {
-  snapshot: () => ({ conn: S.conn, tabs: [...S.tabs], layout: JSON.parse(JSON.stringify(S.layout)), currentSpace: S.currentSpace, view: S.view, agents: entriesArr().map((e) => e.agent.id) }),
+  snapshot: () => ({ conn: S.conn, tabs: [...S.tabs], layout: JSON.parse(JSON.stringify(S.layout)), currentSpace: S.currentSpace, view: S.view, research: researchOn(), page: researchPage(), agents: entriesArr().map((e) => e.agent.id) }),
   /** Text of an open terminal's buffer. @param {string} id */
   termText: (id) => {
     const v = S.views.get(id);

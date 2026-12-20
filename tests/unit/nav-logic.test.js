@@ -40,8 +40,10 @@ test('roleIcon and typeIcon: one icon per role, our subagents look like the role
   assert.equal(roles.roleIcon({ id: 'custom', emoji: '🚀' }), 'star');
 });
 
-test('Research appears beside Tasks',()=>{
- const items=N.pageItems([...NAMES,'research'],{...LABELS,research:['Research','R']},'research',0,'grid');
- assert.equal(items.find(i=>i.on).label,'Research');
- assert.equal(N.VIEW_ICONS.research,'search');
+test('Research has a switch and its own pages, not an icon in the page row', async () => {
+  const items = N.pageItems([...NAMES, 'research'], { ...LABELS, research: ['Research', 'R'] }, 'grid', 0, 'grid');
+  assert.deepEqual(items.map((/** @type {any} */ i) => i.id), ['agents', 'inbox', 'tasks', 'dashboards']);
+  const { PAGES } = await import(`${R}components/research-logic.js`);
+  for (const [id] of PAGES) assert.ok(dom.ICONS[N.VIEW_ICONS[id]], `icon of ${id}`);
+  assert.equal(N.VIEW_ICONS.research, 'search');
 });

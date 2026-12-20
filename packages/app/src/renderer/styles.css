@@ -165,6 +165,34 @@
   }
 }
 
+/* ---------- research mode: the same look with a teal accent instead of violet (app.js sets data-mode) ---------- */
+:root[data-mode="research"] {
+  --accent: #45C9B8;
+  --accent-soft: rgba(69, 201, 184, 0.15);
+  --accent-hi: #6BD8CA;
+  --accent-lo: #1C8F82;
+  --accent-text: #A5EBE1;
+  --accent-rgb: 69, 201, 184;
+}
+:root[data-mode="research"][data-theme="light"] {
+  --accent: #0B7468;
+  --accent-soft: rgba(11, 116, 104, 0.1);
+  --accent-hi: #0C7D70;
+  --accent-lo: #095C53;
+  --accent-text: #095C53;
+  --accent-rgb: 11, 116, 104;
+}
+@media (prefers-color-scheme: light) {
+  :root[data-mode="research"][data-theme="system"] {
+    --accent: #0B7468;
+    --accent-soft: rgba(11, 116, 104, 0.1);
+    --accent-hi: #0C7D70;
+    --accent-lo: #095C53;
+    --accent-text: #095C53;
+    --accent-rgb: 11, 116, 104;
+  }
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body {

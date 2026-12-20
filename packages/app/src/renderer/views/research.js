@@ -1,6 +1,6 @@
 // @ts-check
 import { h, mount } from '../dom.js';
-import { steps, findingLabel, levelChoices, paperOrder, sameForm, ownsLead } from '../components/research-logic.js';
+import { PAGES, currentPage, firstThis, projectName, steps, findingLabel, levelChoices, paperOrder, sameForm, ownsLead } from '../components/research-logic.js';
 
 const row = (...children) => h('div', {class:'rs-row'}, ...children);
 const panel = (...children) => h('section', {class:'rs-panel'}, ...children);
@@ -16,12 +16,13 @@ function select(label, options, value, props={}) {
 
 /** @param {import('../context.js').ViewContext} ctx */
 export function createResearchView(ctx) {
-  const bar = row();
   const body = h('div', {class:'rs-body'});
-  const el = h('section', {class:'view research-view', 'aria-label':'Research', dataset:{view:'research'}}, bar, body);
-  let active = false, id = '', generation = 0, live = '', projects = [];
-  let creating = false;
-  let shown = null;
+  const el = h('section', {class:'view research-view', 'aria-label':'Research', dataset:{view:'research'}}, body);
+  // The app (ctx.research) knows which project and page are on screen; this view draws them.
+  let active = false, id = '', generation = 0, live = '', drawn = '';
+  let shown = null, shownPage = '';
+  /** Edits on a page the user left, so that looking at another page does not lose them. @type {Map<string, any[]>} */
+  const drafts = new Map();
   body.addEventListener('input',event=>{
     const field=/** @type {HTMLElement} */ (event.target);
     if (!field.closest('.rs-term')) field.dataset.edited='1';
@@ -34,16 +35,9 @@ export function createResearchView(ctx) {
     observer.disconnect();
     if (live) { termHost.replaceChildren(); ctx.releaseTerminal(live); live=''; }
   }
-  function header() {
-    const list = select('Research project', projects.map(p=>[p.id,p.name]), id);
-    list.onchange=()=>{release();mount(body);shown=null;id=list.value;creating=false;refresh();};
-    mount(bar,title('Research'), projects.length ? list : null,
-      button('New research',()=>{creating=true;refresh();}));
-  }
   function createForm() {
-    const state=ctx.state();
+    const spaceId=ctx.state().currentSpace;
     const name=input('','Project name','research-name');
-    const space=select('Space',state.spaces.map(s=>[s.id,s.name]),state.currentSpace);
     const lead=select('Lead tool',[['claude','Claude'],['codex','Codex']],'claude');
     const phone=hint('');
     const describe=()=>{phone.textContent=lead.value==='codex'?'Codex phone access is unverified. Try Claude for phone use.':'Use /rc in the lead terminal to try phone access. Keep this computer on.';};
@@ -53,15 +47,15 @@ export function createResearchView(ctx) {
     before.type='date';
     const submit=button('Start a conversation',async()=>{
       submit.disabled=true;
-      const p=await rpc('create',{name:name.value,spaceId:space.value,lead:lead.value,before:before.value});
+      const p=await rpc('create',{name:name.value,spaceId,lead:lead.value,before:before.value});
       submit.disabled=false;
-      if(p){id=p.id;creating=false;refresh();}
+      if(p&&ctx.state().currentSpace===spaceId)ctx.research.open(p.id);
     },'research-create');
     return h('div',{class:'rs-create'},panel(title('What do you want to explore?'),
-      'Project name',name,'Space',space,'Lead tool',lead,phone,
+      'Project name',name,'Lead tool',lead,phone,
       'Only papers before (optional)',before,
       hint('Search words go to paper services. Leave personal and project details out of searches.'),
-      state.spaces.length ? submit : 'Add a space to start.'));
+      spaceId ? submit : 'Add a space to start.'));
   }
   function question(p) {
     const text=/** @type {HTMLTextAreaElement} */ (h('textarea',{id:'research-question',rows:5,'aria-label':'Question'},p.question.text));
@@ -119,9 +113,8 @@ export function createResearchView(ctx) {
           findings.filter(f=>f.jobId===j.id && f.round===p.round && f.status!=='rejected').map(f=>hint(f.claim+' — '+f.quote)),
           row(button('Accept',()=>act('decide',{jobId:j.id,ok:true})),button('Reject',()=>act('decide',{jobId:j.id,ok:false})))))));
   }
-  function evidence(p,papers,findings) {
+  function passagesOf(p,papers,findings) {
     const byId=new Map(papers.map(x=>[x.id,x]));
-    const answer=p.state==='done' && p.results;
     const passages=findings.map(f=>{
       const paper=byId.get(f.paperId);
       return h('details',{class:'research-passage',id:'finding-'+f.id},
@@ -129,8 +122,20 @@ export function createResearchView(ctx) {
           paper?.scope==='abstract' && ' · Abstract only'),
         h('blockquote',null,f.quote),f.note && hint((f.sameTool?'Same tool · ':'')+f.note),link(paper?.url));
     });
+    return passages.length>0 && panel(title('Findings and disagreements'),passages);
+  }
+  function papersPage(p,papers) {
     const items=paperOrder(papers).map(x=>h('div',{class:'rs-job'},row(h('strong',null,x.advice||'Unrated'),x.title,
       x.scope==='abstract'&&hint('Abstract only')),hint('Unchecked advice · '+[x.sections.join(', '),x.why].filter(Boolean).join(' · ')),link(x.url)));
+    const file=input('','Full path to a PDF');
+    return h('div',{class:'rs-stack'},
+      panel(title('Reading list'),items.length>0?items:'No papers yet. The agents add what they find here.'),
+      row(file,button('Add PDF',()=>act('addPaper',{file:file.value}))),
+      panel(title('Searches'),p.searches.length>0?p.searches.map(s=>row(s.query,hint(s.count+' papers'),s.failed.length>0&&hint('Failed · '+s.failed.join(', ')))):'No searches yet.'));
+  }
+  function results(p,papers,findings) {
+    const byId=new Map(papers.map(x=>[x.id,x]));
+    const answer=p.results;
     const jump=fid=>{
       const node=document.getElementById('finding-'+fid);
       if(node){node.setAttribute('open','');node.scrollIntoView({block:'center'});}
@@ -138,38 +143,67 @@ export function createResearchView(ctx) {
     return h('div',{class:'rs-stack'},
       answer && panel(title('Answer · '+answer.strength),hint('Unchecked summary. Review the passages below.'),answer.answer,
         row(...answer.findingIds.map((fid,i)=>button('Evidence '+(i+1),()=>jump(fid))))),
-      items.length>0 && panel(title('Reading list'),items),
-      passages.length>0 && panel(title('Findings and disagreements'),passages),
+      !answer && panel('No answer was saved. Review the findings and the jobs that are not resolved.'),
+      passagesOf(p,papers,findings),
       answer && answer.directions.map(d=>panel(title(d.title),hint('Unchecked direction'),d.forIt,'Risk · '+d.risk,
         'Read first · '+d.readFirst.map(pid=>byId.get(pid)?.title).join(', '))),
-      panel(title('Searches'),p.searches.map(s=>row(s.query,hint(s.count+' papers'),s.failed.length>0&&hint('Failed · '+s.failed.join(', '))))),
-      p.state==='done' && button('Research more',()=>act('again'),'research-again'));
+      button('Research more',()=>act('again'),'research-again'));
   }
+  /** Not reached yet: what has to happen first, and the way there. */
+  function notYet(p,first) {
+    const now=currentPage(p);
+    return panel(first,row(button('Go to '+PAGES.find(([key])=>key===now)[1],()=>ctx.research.show(now))));
+  }
+  const oldQuestion=p=>panel(title('The question'),p.question.text,
+    p.question.checks.map(c=>row(h('strong',null,c.id),hint(c.state),c.why)),
+    hint('You approved this question. To ask a new one, use Research more on the Results page.'));
+  const oldPlan=p=>h('div',{class:'rs-stack'},panel(title('The approved plan'),p.plan.jobs.map(j=>h('div',{class:'rs-job'},
+    row(h('strong',null,'◆'+j.level+' '+j.goal),hint(j.kind)),hint(j.why)))),
+    p.plan.rules.length>0&&panel(title('How to judge the work'),p.plan.rules.map(r=>row(r.text,link(r.source)))));
+  function pageOf(p,page,papers,findings) {
+    const first=firstThis(page,p);
+    if(first)return notYet(p,first);
+    if(page==='papers')return papersPage(p,papers);
+    if(page==='question')return p.state==='question'?question(p):oldQuestion(p);
+    if(p.state==='planning')return panel('Preparing a plan…');
+    if(page==='results')return results(p,papers,findings);
+    if(!p.plan)return panel('There is no plan yet.');
+    if(page==='plan')return p.state==='plan'?plan(p):oldPlan(p);
+    return h('div',{class:'rs-stack'},run(p,findings),p.state!=='done'&&passagesOf(p,papers,findings));
+  }
+  const fields=()=>Array.from(body.querySelectorAll('input, select, textarea:not(.xterm-helper-textarea)'));
+  function forget(){release();shown=null;shownPage='';drafts.clear();}
+  const keyNow=()=>{
+    const p=ctx.research.project();
+    return [ctx.state().currentSpace,p===undefined?'?':p?.id||'',ctx.research.page()].join('/');
+  };
   async function refresh() {
     if(!active)return;
     const seq=++generation;
-    const list=await rpc('list');
-    if(!active||seq!==generation||!list)return;
-    projects=list;
-    if(!list.some(x=>x.id===id))id=list[0]?.id||'';
-    header();
-    if(!id||creating){release();shown=null;mount(body,createForm());return;}
-    if(shown && shown.id!==id){release();mount(body);shown=null;}
+    drawn=keyNow();
+    const current=ctx.research.project(), page=ctx.research.page();
+    id=current?.id||'';
+    if(!current){
+      forget();
+      const first=current===null&&firstThis(page,null);
+      mount(body,current===undefined?hint('Loading…'):[first&&panel(first),createForm()]);
+      return;
+    }
+    if(shown && shown.id!==id){forget();mount(body);}
     const result=await act('get');
     if(!active||seq!==generation||!result)return;
     const {project:p,papers,findings}=result;
-    const fields=()=>Array.from(body.querySelectorAll('input, select, textarea:not(.xterm-helper-textarea)'));
-    const old=sameForm(shown,p)?fields():[];
+    if(!sameForm(shown,p))drafts.clear();
+    else drafts.set(shownPage,fields());
+    const old=drafts.get(page)||[];
     shown=p;
+    shownPage=page;
     const focused=document.activeElement;
     const terminalFocus=termHost.contains(focused);
-    if(p.state!=='question')release();
-    const file=input('','Full path to a PDF');
-    const view=p.state==='question'?question(p):p.state==='planning'?panel('Preparing a plan…'):
-      p.state==='plan'?plan(p):p.plan?run(p,findings):null;
-    mount(body,row(...steps(p).map(s=>h('span',{class:'rs-step '+s.state},s.label)),hint('Round '+p.round)),
-      p.state!=='question'&&title(p.question.text),p.pausedWhy&&panel(p.pausedWhy),view,
-      row(file,button('Add PDF',()=>act('addPaper',{file:file.value}))),evidence(p,papers,findings));
+    if(p.state!=='question'||page!=='question')release();
+    mount(body,h('h2',null,projectName(p)),
+      row(...steps(p).map(s=>h('span',{class:'rs-step '+s.state},s.label)),hint('Round '+p.round)),
+      page!=='question'&&p.question.text&&title(p.question.text),p.pausedWhy&&panel(p.pausedWhy),pageOf(p,page,papers,findings));
     fields().forEach((field,i)=>{
       const src=old[i];
       if(!src || src.getAttribute('aria-label')!==field.getAttribute('aria-label'))return;
@@ -181,10 +215,12 @@ export function createResearchView(ctx) {
     });
     if(terminalFocus&&live)ctx.terminal(live).focus();
   }
-  ctx.client.on('research.changed',({project})=>{if(active&&!creating&&project.id===id)refresh();});
+  ctx.client.on('research.changed',({project})=>{if(active&&project.id===id)refresh();});
   ctx.client.on('ready',()=>refresh());
   ctx.client.on('agent.removed',event=>{
     if(event.id===live){release();refresh();}
   });
-  return {el,show(){active=true;refresh();},hide(){active=false;generation++;release();},update(){}};
+  return {el,show(){active=true;refresh();},hide(){active=false;generation++;release();},
+    // Another space, project or page was picked, or the project moved on to its next page.
+    update(){if(active&&drawn!==keyNow())refresh();}};
 }

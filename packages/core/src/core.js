@@ -102,6 +102,9 @@ function validSpaceSetting(key, v) {
     case 'testCommand':
       if (typeof v !== 'string') throw bad('must be a string');
       return v.trim().slice(0, 500);
+    case 'research': // the app shows this space for research; the core itself does nothing with it
+      if (typeof v !== 'boolean') throw bad('must be true or false');
+      return v;
     case 'maxAgents':
       if (!Number.isInteger(v) || v < 1 || v > 10) throw bad('must be a whole number from 1 to 10');
       return v;

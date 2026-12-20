@@ -88,7 +88,7 @@ test('homeDir respects CC_HOME and defaults to ~/.cc-dashboard', () => {
 
 test('research mode (v9): its methods and its event are in the contract', () => {
   assert.equal(protocol.PROTOCOL_VERSION, 9);
-  for (const m of ['list', 'create', 'get', 'approveQuestion', 'setPlan', 'approvePlan', 'pause', 'continue', 'decide', 'again', 'addPaper']) {
+  for (const m of ['list', 'create', 'get', 'approveQuestion', 'setPlan', 'approvePlan', 'pause', 'continue', 'decide', 'again', 'addPaper', 'scores']) {
     assert.ok(protocol.METHODS.includes(`research.${m}`), `research.${m}`);
   }
   assert.ok(protocol.EVENTS.includes('research.changed'));

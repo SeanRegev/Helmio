@@ -2,7 +2,7 @@
 // Claude or Codex for a job: the table, the score and the limits (orchestrate/choose.js, tool-state.js).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { LEVELS, levelRow, usedOf, score, choose } = require('../../packages/core/src/orchestrate/choose');
+const { LEVELS, levelRow, usedOf, score, choose, weigh } = require('../../packages/core/src/orchestrate/choose');
 const { ToolStates } = require('../../packages/core/src/orchestrate/tool-state');
 const { DEFAULT_DIFFICULTY } = require('../../packages/shared/protocol');
 
@@ -41,6 +41,20 @@ test('Auto: the lower score wins, and the reason says both', () => {
   assert.deepEqual(pick({ claude: lim(30, 10), codex: lim(80, 5) }), { tool: 'claude', model: 'sonnet', effort: 'medium', why: 'Claude: score 5.0, Codex 12.5' });
   assert.equal(pick({ level: 1 }).tool, 'codex', 'a tie goes to Codex');
   assert.equal(pick({ level: 5, claude: lim(80, 80) }).tool, 'claude');
+});
+
+test('weigh: the same choice as choose(), with both scores, also when the scores do not decide', () => {
+  const ask = (o = {}) => ({ row: { ...levelRow(null, o.level || 3), ...(o.pick ? { pick: o.pick } : {}) }, tools: o.tools || OK, usage: { limits: o.claude || lim(0, 0), codexLimits: o.codex }, now: NOW });
+  const out = { ...OK, codex: { ok: false, why: 'not signed in' } };
+  for (const o of [{}, { level: 1 }, { level: 5 }, { codex: lim(80, 5) }, { codex: lim(5, 92) }, { claude: lim(93, 10), codex: lim(5, 95) }, { pick: 'codex' }, { tools: out }]) {
+    assert.deepEqual(weigh(ask(o)).pick, choose(ask(o)), JSON.stringify(o));
+  }
+  const w = weigh(ask({ claude: lim(30, 10), codex: lim(20, 5) }));
+  assert.deepEqual([w.scores.claude.toFixed(1), w.scores.codex.toFixed(1), w.lower], ['5.0', '3.1', 'codex']);
+  assert.equal(weigh(ask({ level: 1 })).lower, 'codex', 'a tie goes to Codex');
+  const one = weigh(ask({ tools: out }));
+  assert.deepEqual([one.scores.codex, one.lower], [null, ''], 'nothing to compare with one tool');
+  assert.equal(typeof one.scores.claude, 'number');
 });
 
 test('limits: 90% leaves a tool out; with both full the job waits; one tool alone waits for its 5-hour limit only', () => {

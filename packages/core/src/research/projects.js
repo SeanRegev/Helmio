@@ -7,7 +7,7 @@ const {randomUUID}=require('node:crypto');
 const {writeFileAtomic,readJson}=require('../store');
 const {RpcError}=require('../errors');
 const {Papers}=require('./papers');
-const {planError}=require('./rules');
+const {planError,KINDS}=require('./rules');
 const {Runner,skills}=require('./runner');
 
 function need(ok,message='That action is not available at this step.'){
@@ -188,6 +188,17 @@ class Projects {
         round:p.round,attempts:0,state:'waiting',agentId:'',checkerId:'',picked:null}))};
     p.state='plan';
     return this.save(p);
+  }
+  /** Read only: who would take each job now, from the function the runner uses. `jobs` previews levels not saved yet. */
+  async scores({id,jobs}){
+    const p=this.project(id);
+    const list=jobs??p.plan?.jobs??[];
+    need(Array.isArray(list)&&list.length<=100&&list.every(j=>typeof j?.id==='string'&&KINDS.includes(j.kind)&&
+      Number.isInteger(j.level)&&j.level>=1&&j.level<=5),'Check the jobs and their levels.');
+    const tools=await this.core.toolState.ready();
+    const usage=this.core.statusline.usageGet()||{};
+    const space=this.core.spaces.get(p.spaceId);
+    return list.map(j=>({jobId:j.id,level:j.level,...this.runner.pick(space,j,tools,usage)}));
   }
   approvePlan({id,budget}){
     const p=this.project(id,'plan');

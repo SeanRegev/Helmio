@@ -6,6 +6,7 @@
  *   levelRow(space, d)  the level's two choices: Claude's (the difficulty table) and Codex's, and how to pick
  *   usedOf(limits)      how much of a plan is used: the tighter of its 5-hour and weekly limits
  *   choose({...})       the tool for a job now, or why it has to wait
+ *   weigh({...})        the same choice with both scores, for showing it
  *
  * score = (usage per try ÷ chance it passes) × 100 ÷ % of the plan left. The lower score wins.
  *
@@ -95,10 +96,37 @@ function atLimit(tool, usage, now, other) {
 }
 
 /**
- * @param {{row: ReturnType<typeof levelRow>, tools: ToolState, usage: any, now?: number}} p
- * @returns {{tool: Tool, model: string, effort: string, why: string} | {wait: string}}
+ * @typedef {{tool: Tool, model: string, effort: string, why: string} | {wait: string}} Pick
+ * @typedef {{row: ReturnType<typeof levelRow>, tools: ToolState, usage: any, now?: number}} Job
  */
-function choose({ row, tools, usage, now = Date.now() }) {
+
+/** @param {Job} p @returns {Pick} */
+function choose(p) { return weigh(p).pick; }
+
+/**
+ * The choice together with the numbers behind it, so that what is shown is what was used.
+ * @param {Job} p
+ * @returns {{pick: Pick, scores: {claude: number|null, codex: number|null}, lower: Tool|''}}
+ *   scores: null for a tool that cannot run; lower: the tool with the lower score, '' when there is nothing to compare
+ */
+function weigh({ row, tools, usage, now = Date.now() }) {
+  const pct = { claude: usedOf(usage && usage.limits, now).pct, codex: usedOf(usage && usage.codexLimits, now).pct };
+  const s = { claude: score(row.claude, pct.claude), codex: score(row.codex, pct.codex) };
+  // Equal scores: Codex builds, Claude plans and checks.
+  const win = /** @type {Tool} */ (s.claude < s.codex ? 'claude' : 'codex');
+  return {
+    pick: decide(row, tools, usage, now, s, win),
+    scores: { claude: tools.claude.ok ? s.claude : null, codex: tools.codex.ok ? s.codex : null },
+    lower: tools.claude.ok && tools.codex.ok ? win : '',
+  };
+}
+
+/**
+ * @param {ReturnType<typeof levelRow>} row @param {ToolState} tools @param {any} usage @param {number} now
+ * @param {{claude: number, codex: number}} s @param {Tool} win the tool with the lower score
+ * @returns {Pick}
+ */
+function decide(row, tools, usage, now, s, win) {
   const auto = row.pick !== 'claude' && row.pick !== 'codex';
   const asked = /** @type {Tool[]} */ (auto ? ['claude', 'codex'] : [row.pick]);
   const able = asked.filter((t) => tools[t].ok);
@@ -118,10 +146,6 @@ function choose({ row, tools, usage, now = Date.now() }) {
     const out = auto ? tools[t === 'claude' ? 'codex' : 'claude'].why : '';
     return done(t, out ? `${NAME[t]}: ${NAME[t === 'claude' ? 'codex' : 'claude']} is ${out}` : '');
   }
-  const pct = { claude: usedOf(usage && usage.limits, now).pct, codex: usedOf(usage && usage.codexLimits, now).pct };
-  const s = { claude: score(row.claude, pct.claude), codex: score(row.codex, pct.codex) };
-  // Equal scores: Codex builds, Claude plans and checks.
-  const win = /** @type {Tool} */ (s.claude < s.codex ? 'claude' : 'codex');
   const lose = /** @type {Tool} */ (win === 'claude' ? 'codex' : 'claude');
   return done(win, `${NAME[win]}: score ${short(s[win])}, ${NAME[lose]} ${short(s[lose])}`);
 }
@@ -134,4 +158,4 @@ function withPass(row, pass) {
   return { ...row, claude: { ...row.claude, pass: pass.claude ?? row.claude.pass },
     codex: { ...row.codex, pass: pass.codex ?? row.codex.pass } };
 }
-module.exports = { LEVELS, PICKS, levelRow, usedOf, score, atLimit, choose, withPass };
+module.exports = { LEVELS, PICKS, levelRow, usedOf, score, atLimit, choose, weigh, withPass };

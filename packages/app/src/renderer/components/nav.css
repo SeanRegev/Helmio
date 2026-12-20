@@ -12,5 +12,35 @@
   position: absolute; top: 2px; left: calc(50% + 4px); min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px;
   background: var(--needs); color: var(--on-accent); font-size: 10px; font-weight: 700; line-height: 14px; text-align: center;
 }
+/* Research pages: a page that is not reached yet stays visible, with a dotted line under its name. */
+.page-btn.is-later .icon { opacity: .6; }
+.page-btn.is-later .page-label { text-decoration: underline dotted; text-underline-offset: 3px; }
+.page-btn.is-now .icon { color: var(--accent); }
+
+/* The Research switch beside the logo. On and off differ by the knob's place and the fill, not by colour alone. */
+.mode-switch {
+  flex: none; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border-radius: var(--radius-sm);
+  font-size: 12px; font-weight: 550; color: var(--muted); white-space: nowrap; -webkit-app-region: no-drag;
+}
+.mode-switch:hover:not(:disabled) { background: var(--tint-2); color: var(--text); }
+.mode-track { position: relative; width: 28px; height: 16px; border-radius: 8px; border: 1.5px solid var(--muted); box-sizing: border-box; }
+.mode-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.mode-switch[aria-checked="true"] { color: var(--text); }
+.mode-switch[aria-checked="true"] .mode-track { background: var(--accent); border-color: var(--accent); }
+.mode-switch[aria-checked="true"] .mode-track::after { left: 14px; background: var(--on-accent); }
+@media (max-width: 1100px) { .brand-name { display: none; } .mode-switch { padding: 0 5px; gap: 5px; } }
+
+/* The space's research projects, in the sidebar. */
+.sb-research { flex: none; max-height: 38%; border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.project-list { list-style: none; margin: 0; overflow-y: auto; overflow-x: hidden; min-height: 0; padding: 0 0 4px; }
+.project-item {
+  width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 10px; border-radius: var(--radius-sm);
+  color: var(--muted); text-align: left; border-left: 2px solid transparent;
+}
+.project-item:hover { background: var(--tint-1); color: var(--text); }
+.project-item.on { background: var(--card); color: var(--text); border-left-color: var(--accent); }
+.project-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; color: var(--text); }
+.project-state { font-size: 11.5px; color: var(--muted); }
+
 .layout-switch { flex: none; display: inline-flex; gap: 2px; -webkit-app-region: no-drag; }
 .icon-btn.layout-btn.on { color: var(--text); background: var(--card-hi); border-color: transparent; }

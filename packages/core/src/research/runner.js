@@ -4,7 +4,7 @@
 const path=require('node:path');
 const fs=require('node:fs');
 const {checksFor,verdictOf,addSpent,overBudget,chance}=require('./rules');
-const {levelRow,withPass,choose}=require('../orchestrate/choose');
+const {levelRow,withPass,weigh}=require('../orchestrate/choose');
 const {maxAgents}=require('../orchestrate/router');
 const {steer,notify}=require('./words');
 const skills={find:['find-papers'],read:['worth-reading'],trust:['can-i-trust-it'],theory:['can-i-trust-it'],
@@ -32,15 +32,24 @@ class Runner {
     if(passed)s.passed++;
     this.stats.set(key,s);
   }
-  pick(space,j,tools,usage){
+  /**
+   * Who takes this job now, with the scores behind it. Every research job, retry and check is picked here.
+   * A check passes the tool that did the work as `doneBy`: it goes to the other tool, whatever the scores say.
+   */
+  pick(space,j,tools,usage,doneBy=''){
     const row=levelRow(space,j.level);
     const pass={};
     for(const tool of providers){
       const s=this.stats.get([j.kind,j.level,tool].join('/'));
       if(s)pass[tool]=chance(row[tool].pass,s.passed,s.done);
     }
-    if(!tools[row.pick]?.ok&&providers.includes(row.pick))row.pick='auto';
-    return choose({row:withPass(row,pass),tools,usage});
+    const other=doneBy==='codex'?'claude':'codex';
+    if(doneBy)row.pick=tools[other].ok?other:doneBy;
+    else if(!tools[row.pick]?.ok&&providers.includes(row.pick))row.pick='auto';
+    const {pick,scores,lower}=weigh({row:withPass(row,pass),tools,usage});
+    if(doneBy&&!pick.wait)pick.why=pick.tool===doneBy?'Only one tool can run now, so a fresh agent of the same tool checks.':
+      'A check goes to the other tool than the one that did the work.';
+    return {...pick,scores,lower,fixed:row.pick!=='auto'};
   }
   start(){
     for(const p of this.db.all()){
@@ -144,19 +153,13 @@ class Runner {
       }
       if(!checking&&(p.state!=='running'||j.state!=='waiting'||!j.after.every(id=>jobs.some(x=>x.id===id&&complete(x)))))continue;
       if(!room()||p.state!=='running')continue;
-      let pick;
-      if(checking){
-        const other=j.picked.tool==='codex'?'claude':'codex';
-        const row=levelRow(space,j.level);
-        row.pick=tools[other].ok?other:j.picked.tool;
-        pick=choose({row,tools,usage});
-      }else pick=this.pick(space,j,tools,usage);
+      const pick=this.pick(space,j,tools,usage,checking?j.picked.tool:'');
       if(pick.wait)continue;
       const prompt=this.prompt(p,j,checking);
       const agent=this.db.spawn(p,checking?'checker':'job',pick,prompt,j.id);
-      if(checking)j.checkerId=agent.id;
+      if(checking)Object.assign(j,{checkerId:agent.id,checkPicked:pick});
       else{
-        Object.assign(j,{state:'running',picked:pick,agentId:agent.id,checkerId:'',attempts:j.attempts+1,
+        Object.assign(j,{state:'running',picked:pick,checkPicked:null,agentId:agent.id,checkerId:'',attempts:j.attempts+1,
           rated:[],finished:false,draft:null});
         p.spent.jobs++;
       }

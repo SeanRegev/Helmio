@@ -115,6 +115,8 @@ const MODEL_RANK = Object.freeze({ haiku: 1, sonnet: 2, opus: 3 });
  * @property {number} [maxAgents]   task agents running at once in this space (default 3)
  * @property {DifficultyRow[]} [difficulty]  5 rows, ◆1..◆5 (default DEFAULT_DIFFICULTY)
  * @property {Record<string, McpServer>} [mcp]  Loadout: MCP servers given to this space's agents (--mcp-config)
+ * @property {boolean} [research]   (v9) the Research switch: the app shows this space for research. Missing = off. It changes only
+ *                                  what the app shows; it never starts, stops or changes an agent
  */
 
 /**
@@ -454,7 +456,20 @@ const MODEL_RANK = Object.freeze({ haiku: 1, sonnet: 2, opus: 3 });
  * @property {number} attempts
  * @property {string} agentId
  * @property {string} checkerId
- * @property {null|{ tool: string, model: string, effort: string, why: string }} picked
+ * @property {null|ResearchPick} picked       who does the job, as picked when this attempt started
+ * @property {null|ResearchPick} [checkPicked]  who checks it (level 3 and up: the other tool), as picked when the check started
+ */
+
+/**
+ * @typedef {Object} ResearchPick  (v9) a choice of the score function (core/orchestrate/choose.js) with the numbers behind it
+ * @property {'claude'|'codex'} [tool]  missing while the job has to wait
+ * @property {string} [model]
+ * @property {string} [effort]
+ * @property {string} [why]
+ * @property {string} [wait]            what the job waits for, e.g. "the usage limit (5h 93%)"
+ * @property {{ claude: number|null, codex: number|null }} [scores]  the lower one wins; null: that tool cannot run now
+ * @property {''|'claude'|'codex'} [lower]  the tool with the lower score
+ * @property {boolean} [fixed]          the tool was set (the table's own choice, or a check), so the scores did not decide
  */
 
 /**
@@ -596,7 +611,9 @@ const MODEL_RANK = Object.freeze({ haiku: 1, sonnet: 2, opus: 3 });
  * research.approveQuestion  { id, text? }                           → ResearchProject   (v9) the user approves the question; the planner starts
  * research.setPlan  { id, plan }                                    → ResearchProject   (v9) refused (bad_request) when the plan has a circle,
  *                                                                     an unknown job or a bad level
- * research.approvePlan  { id, budget? }                             → ResearchProject   (v9) the user approves the plan; the jobs start
+ * research.scores  { id, jobs? }                                    → Array<ResearchPick & { jobId, level }>   (v9) read only: who would take each
+ *                                                                     job now. jobs ({ id, kind, level }) previews levels that are not saved yet
+ * research.approvePlan  { id, budget? }                            → ResearchProject   (v9) the user approves the plan; the jobs start
  * research.pause   { id }                                           → ResearchProject   (v9)
  * research.continue  { id }                                         → ResearchProject   (v9) after a pause
  * research.decide  { id, jobId, decision }                          → ResearchProject   (v9) the user's check of a level 5 job
@@ -643,6 +660,7 @@ const METHODS = Object.freeze([
   'tools.check',
   'research.list', 'research.create', 'research.get', 'research.approveQuestion', 'research.setPlan', 'research.approvePlan',
   'research.pause', 'research.continue', 'research.decide', 'research.again', 'research.addPaper',
+  'research.scores',
 ]);
 
 const EVENTS = Object.freeze([

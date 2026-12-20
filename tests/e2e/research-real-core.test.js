@@ -114,7 +114,7 @@ test('real core, fake agents, typed approvals, retry, restart and results page',
  await wait(r=>r.project.state==='done');
  verify(await get());
  app=await launchApp({env:h.testEnv({ccHome,env})});
- await app.waitFor("!!document.querySelector('#page-research')");
- await app.view('research');
+ await app.waitFor("!!document.querySelector('#research-switch:not(:disabled)')");
+ await app.click('#research-switch');
  await app.waitFor("document.querySelector('.research-view')?.textContent.includes('The evidence is limited.')");
 });

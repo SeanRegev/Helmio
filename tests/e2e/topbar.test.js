@@ -137,8 +137,9 @@ test('pages and layouts: icon buttons with names for screen readers; Agents retu
   await app.waitFor(`window.__cc.snapshot().view === 'grid'`);
 
   const p = await pages();
-  assert.deepEqual(p.map((/** @type {any} */ i) => i.id), ['agents', 'inbox', 'tasks', 'research', 'library', 'tools', 'dashboards']);
-  assert.deepEqual(p.map((/** @type {any} */ i) => i.text), ['Agents', 'Inbox2', 'Tasks', 'Research', 'Library', 'Tools', 'Dashboards'], 'every page shows its name, the Inbox how many wait');
+  assert.deepEqual(p.map((/** @type {any} */ i) => i.id), ['agents', 'inbox', 'tasks', 'library', 'tools', 'dashboards'], 'Research is not a page here: it has the switch beside the logo');
+  assert.equal(await app.evaluate(`document.getElementById('research-switch').getAttribute('aria-checked')`), 'false');
+  assert.deepEqual(p.map((/** @type {any} */ i) => i.text), ['Agents', 'Inbox2', 'Tasks', 'Library', 'Tools', 'Dashboards'], 'every page shows its name, the Inbox how many wait');
   assert.deepEqual(await app.evaluate(`[...document.querySelectorAll('.page-label')].filter((l) => l.scrollWidth > l.clientWidth + 1 || l.getBoundingClientRect().right > document.getElementById('page-nav').getBoundingClientRect().right).map((l) => l.textContent)`), [], 'no name is cut');
   assert.deepEqual(p.filter((/** @type {any} */ i) => i.current === 'page').map((/** @type {any} */ i) => i.id), ['agents']);
   assert.match(p[1].name, /^Inbox, \d need you$/);
@@ -167,9 +168,10 @@ test('no emoji anywhere in the interface', { timeout: 120000 }, async (t) => {
   const emoji = `(() => { const out = []; const re = /\\p{Extended_Pictographic}/u; for (const e of document.querySelectorAll('body *')) { if (e.closest('.xterm')) continue; const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('') + (e.title || '') + (e.getAttribute('aria-label') || '') + (e.placeholder || ''); if (re.test(own)) out.push(e.className + ': ' + own.slice(0, 40)); } return out; })()`;
   await app.click('#agents-all-spaces');
   for (const v of ['terminals', 'grid', 'board', 'inbox', 'tasks', 'research', 'library', 'tools', 'dashboards']) {
-    await app.view(v);
+    if (v === 'research') await app.click('#research-switch'); else await app.view(v);
     await sleep(400);
     assert.deepEqual(await app.evaluate(emoji), [], v);
+    if (v === 'research') { await app.click('#research-switch'); await app.waitFor(`document.getElementById('page-library')`); }
   }
   await app.evaluate(`document.querySelector('.agent-card[data-agent="refactor-auth"] .sub-badge').click()`);
   await app.waitFor(`document.querySelectorAll('#activity-drawer .act-line').length > 0`);

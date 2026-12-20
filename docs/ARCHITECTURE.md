@@ -384,11 +384,18 @@ The project picker uses `research.list` with results and drafts withheld. Use `r
 the current answer and drafts. This keeps the picker from reading every project's papers.
 The runner restores interrupted jobs, shares space capacity with coding tasks and records attempt outcomes
 in research-results.jsonl. Research learns separate chances for each kind, tool and level. Coding estimates stay fixed.
+`Runner.pick` is the only way a planner, job, retry or check gets its tool. It calls `weigh` in `orchestrate/choose.js`,
+which returns the choice of `choose` with both scores. A check is sent to the tool that did not do the work.
+`research.scores` (read only) asks the same function for the app. Each job keeps the numbers it started with in `picked` and `checkPicked`.
 The runner uses weekly account readings and falls back to a job count when readings are missing.
 
 Papers.js performs searches and downloads. PDF text comes from a child process with time and memory limits.
 The core matches quotes against its own stored text. A second agent can judge support. Findings retain their
 round and review status. A research summary is labelled unchecked and links back to its evidence.
+
+The switch beside the logo is `Space.settings.research`. It changes only what the app shows. With it on, app.js shows the
+research pages (`researchPages` in research-logic.js) and this space's research agents. Opening an agent or page of the other
+mode turns the view without saving it (`S.peek`). Picking the space again returns to the saved mode.
 
 ## Milestones
 

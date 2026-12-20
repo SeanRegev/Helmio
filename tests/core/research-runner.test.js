@@ -135,6 +135,73 @@ test('the choice learns per kind, level and tool',t=>{
  assert.equal(r.pick({},job('a',[],3),both,{}).tool,'codex');
  assert.equal(choose({row:levelRow({},3),tools:both,usage:{}}).tool,'codex');
 });
+const without=({jobId,level,...pick})=>pick;
+test('research.scores shows what the runner then uses, for every attempt',async t=>{
+ const usage={limits:{fiveHour:{usedPct:10}},codexLimits:{fiveHour:{usedPct:60}}};
+ const {call,p,j,r,tick,core}=begin(t,[job('a',[],3),job('b',['a'],1)],both,usage);
+ const now=async()=>call('scores',{id:p.id});
+ let [a]=await now();
+ assert.deepEqual([a.jobId,a.level],['a',3]);
+ assert.deepEqual(without(a),j.picked,'the job already runs on the same choice');
+ assert.equal(a.tool,'claude');
+ assert.ok(a.scores.claude<a.scores.codex&&a.lower==='claude'&&!a.fixed);
+ const saved=JSON.stringify(p),agents=core.agents.size;
+ const [up]=await call('scores',{id:p.id,jobs:[{id:'a',kind:'read',level:4}]});
+ assert.ok(up.level===4&&up.scores.claude>a.scores.claude,'a level that is not saved yet');
+ assert.equal(JSON.stringify(p),saved,'reading changes nothing');
+ assert.equal(core.agents.size,agents);
+ // A retry is picked again, with the failed try and the new limits counted.
+ usage.limits.fiveHour.usedPct=80;usage.codexLimits.fiveHour.usedPct=0;
+ r.resolve(p,j,false);
+ const [next]=await now();
+ assert.deepEqual([next.level,next.tool],[4,'codex']);
+ tick();
+ assert.deepEqual(j.picked,without(next));
+ assert.equal(core.agents.get(j.agentId).provider,'codex');
+});
+test('every research agent but the lead is picked by the score function',async t=>{
+ const {r,p,tick,core,call}=begin(t,null);
+ const seen=[],pick=r.pick.bind(r),spawn=core.research.spawn.bind(core.research);
+ r.pick=(...a)=>{const x=pick(...a);seen.push(x);return x;};
+ const parts=[];
+ core.research.spawn=(p,part,x,...rest)=>{assert.ok(seen.includes(x),part);parts.push(part);return spawn(p,part,x,...rest);};
+ r.onAgentRemoved(p.plannerId); // the planner is lost: the user approves again
+ call('approveQuestion',{id:p.id});tick();
+ call('setPlan',{id:p.id,jobs:[job('a',[],3)]});call('approvePlan',{id:p.id});tick();
+ const a=p.plan.jobs[0];
+ r.finish(p,a,'Nothing');tick(); // a retry
+ core.research.saveFinding(p,{id:'f',jobId:'a',attempt:a.attempts,status:'quote_ok',round:1});
+ r.finish(p,a,'Read');tick(); // a check
+ assert.ok(a.checkerId&&a.attempts===2);
+ assert.deepEqual(parts,['planner','job','job','checker']);
+});
+test('a check goes to the other tool and says why; with one tool it says that instead',t=>{
+ const {r}=begin(t);
+ const check=(tools,by)=>r.pick({},job('a',[],3),tools,{},by);
+ assert.equal(check(both,'codex').tool,'claude');
+ assert.equal(check(both,'claude').tool,'codex');
+ assert.match(check(both,'claude').why,/other tool/);
+ assert.ok(check(both,'claude').fixed&&check(both,'claude').scores.claude>0);
+ const one=check({claude:{ok:true},codex:{ok:false}},'claude');
+ assert.equal(one.tool,'claude');assert.match(one.why,/Only one tool/);
+});
+test('the check keeps its own choice on the job, and a new attempt clears it',t=>{
+ const {finish,j,r,p,tick}=begin(t,[job('a',[],3)]);
+ finish();
+ assert.notEqual(j.checkPicked.tool,j.picked.tool);
+ r.resolve(p,j,false);tick();
+ assert.equal(j.checkPicked,null);
+});
+test('research.scores: a full plan waits, a missing plan is empty, and bad levels are refused',async t=>{
+ const full={fiveHour:{usedPct:100}};
+ const {call,p}=begin(t,[job()],both,{limits:full,codexLimits:full});
+ const [a]=await call('scores',{id:p.id});
+ assert.match(a.wait,/usage limit/);assert.equal(a.tool,undefined);assert.ok(a.scores.claude>0);
+ for(const bad of [{id:'a',kind:'read',level:6},{id:'a',kind:'cook',level:2},{kind:'read',level:2},null])
+   await assert.rejects(call('scores',{id:p.id,jobs:[bad]}),{code:'bad_request'});
+ p.plan=null;
+ assert.deepEqual(await call('scores',{id:p.id}),[]);
+});
 test('unchecked findings do not pass',()=>assert.equal(verdictOf([{status:'unchecked'}]),'fail'));
 
 test('tool checks can still be pending and an exited planner can be retried',t=>{

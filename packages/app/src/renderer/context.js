@@ -34,6 +34,9 @@
  *                                          TranscriptLines of a subagent (subagent.output); returns unsubscribe. Older lines: subagents.transcript
  * @property {(agentId: string, subagentId: string) => void} openSubagent  (v6) open a subagent like an agent: its read-only
  *                                          conversation in a tab / pane (track B)
+ * @property {{on: () => boolean, project: () => any, page: () => string, show: (page: string) => void, open: (id: string) => void, start: () => void}} research
+ *                                          (v9) research mode: is it on for the current space; its chosen project (or null); the page on screen;
+ *                                          go to a page; choose a project; show the form for a new one
  *
  * @typedef {'terminals'|'grid'|'board'|'inbox'|'library'|'dashboards'|'tasks'|'tools'|'research'} ViewName
  *

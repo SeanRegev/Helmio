@@ -18,6 +18,19 @@ export function pageNav(o) {
     }, icon(VIEW_ICONS[p.id]), h('span', { class: 'page-label' }, p.label), p.count ? h('span', { class: 'page-dot', 'aria-hidden': 'true' }, p.count > 9 ? '9+' : String(p.count)) : null)));
 }
 
+/**
+ * The page row while the Research switch is on. A page that is not reached yet can be opened: it says what comes first.
+ * @param {ReturnType<typeof import('./research-logic.js').researchPages>} pages @param {(id: string) => void} pick
+ */
+export function researchNav(pages, pick) {
+  return h('nav', { class: 'page-nav research-nav', id: 'page-nav', 'aria-label': 'Research pages' },
+    pages.map((p) => h('button', {
+      type: 'button', class: `page-btn is-${p.state}${p.on ? ' on' : ''}`, id: `page-${p.id}`, dataset: { page: p.id },
+      title: p.first ? `${p.label}: ${p.first}` : p.label, 'aria-label': p.first ? `${p.label}, not yet. ${p.first}` : p.label,
+      'aria-current': p.on ? 'page' : undefined, onclick: () => pick(p.id),
+    }, icon(VIEW_ICONS[p.id]), h('span', { class: 'page-label' }, p.label))));
+}
+
 /** Terminals / Grid / Board. @param {NavState} o */
 export function layoutSwitch(o) {
   return h('div', { class: 'layout-switch', id: 'layout-switch', role: 'group', 'aria-label': 'Layout', dataset: { view: o.current } },

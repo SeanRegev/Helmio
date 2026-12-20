@@ -204,7 +204,9 @@ Filter it to the current project or show all projects.
 
 ### Research
 
-Open **Research** with `Ctrl+Shift+R`. Pick a space, name the project and choose Claude or Codex to lead.
+Turn on the **Research** switch beside the logo, or press `Ctrl+Shift+R`. Each space remembers its own switch. The sidebar then shows
+Question, Plan, Research, Results and Papers, with the space's research projects and agents. Your coding agents keep running.
+Press **New research**, name the project and choose Claude or Codex to lead.
 Tell the lead what interests you. Edit the draft alongside its terminal. You can approve a question with weak checks.
 Read the proposed jobs, levels, dependencies and field rules. Edit them before approving the plan.
 

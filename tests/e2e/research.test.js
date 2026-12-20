@@ -18,8 +18,8 @@ for(const theme of ['dark','light'])test('Research from question to another roun
  try { assert.deepEqual(await client.call('research.list',{}),[]); } finally { client.close(); }
  app=await launchApp({env:testEnv({ccHome:home}),size:'1280x800'});
  const wait=selector=>app.waitFor('!!document.querySelector('+JSON.stringify(selector)+')');
- await wait('#page-research');
- await app.view('research');
+ await wait('#research-switch:not(:disabled)');
+ await app.click('#research-switch');
  await wait('#research-name');
  await app.click('#research-name');await app.insertText('Sleep');
  await app.click('#research-create');
@@ -32,9 +32,15 @@ for(const theme of ['dark','light'])test('Research from question to another roun
  await app.click('#approve-plan');
  await app.waitFor("document.querySelector('.research-view').textContent.includes('running')");
  await wait('#research-again');
- const text=await app.evaluate("document.querySelector('.research-view').textContent");
- for(const s of ['What helps sleep?','◆3','sleep habits','sleep quality','<img onerror>'])assert.ok(text.includes(s),s);
- assert.equal(await app.evaluate("document.querySelectorAll('.research-view img').length"),0);
+ // Each step has its own page now: the same texts, each on its page.
+ for(const [page,heading,texts] of [['research','Jobs',['What helps sleep?','◆3']],['papers','Reading list',['sleep habits','sleep quality','<img onerror>']],
+   ['results','Answer',['What helps sleep?','<img onerror>']]]){
+   await app.click('#page-'+page);
+   await app.waitFor("[...document.querySelectorAll('.research-view h3')].some(h=>h.textContent.startsWith("+JSON.stringify(heading)+"))");
+   const text=await app.evaluate("document.querySelector('.research-view').textContent");
+   for(const s of texts)assert.ok(text.includes(s),page+': '+s);
+   assert.equal(await app.evaluate("document.querySelectorAll('.research-view img').length"),0);
+ }
  await app.click('.research-passage summary');
  await app.waitFor("document.querySelector('.research-passage[open]').innerText.includes('Longer sleep')");
  await app.click('#research-again');await wait('#research-question');

@@ -30,6 +30,23 @@ test('spaces.update: merges and validates settings, null removes, persists acros
   assert.equal(listed.settings.testCommand, 'npm test');
 });
 
+test('spaces.update: each space keeps its own Research switch, also after a restart; null and a missing value are off', async (t) => {
+  const home = tempHome();
+  const dirs = [tempHome(), tempHome()];
+  let core = await startCore({ home });
+  t.after(async () => { await core.stop(); rmrf(home); dirs.forEach((d) => rmrf(d)); });
+  const [a, b] = [await core.client.call('spaces.add', { path: dirs[0] }), await core.client.call('spaces.add', { path: dirs[1] })];
+  const set = (/** @type {string} */ id, /** @type {any} */ research) => core.client.call('spaces.update', { id, settings: { research } });
+  assert.equal((await set(a.id, true)).settings.research, true);
+  for (const bad of ['on', 1, {}]) await assert.rejects(set(b.id, bad), (e) => e.code === 'bad_request');
+  await core.stop();
+  core = await startCore({ home });
+  const read = async () => { const list = await core.client.call('spaces.list'); return [a, b].map((s) => list.find((/** @type {any} */ x) => x.id === s.id).settings); };
+  assert.deepEqual(await read(), [{ research: true }, undefined]);
+  await set(a.id, null);
+  assert.deepEqual(await read(), [undefined, undefined]);
+});
+
 test('tasks.* and worktree.* are routed; agents.create checks worktree', async (t) => {
   const dir = tempHome();
   const core = await startCore();
