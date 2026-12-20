@@ -43,6 +43,7 @@ function setup(t){
       const args=codex?[
         ...(resume?['resume']:[]),'--no-daemon','--no-alt-screen',...hookArgs(path.join(home,launcherName())),
         ...(part?['--disable','shell_tool','--disable','apps','--disable','plugins','--disable','multi_agent',
+        '--disable', 'unified_exec', '--disable', 'code_mode_host', '--disable', 'browser_use', '--disable', 'browser_use_external', '--disable', 'in_app_browser', '--disable', 'computer_use', '--disable', 'image_generation',
           '-c','web_search="disabled"','-c','project_root_markers=[]']:[]),
         '-c',server,'--sandbox',part?'read-only':'workspace-write','--ask-for-approval',part?'never':'on-request',
         ...(resume?[a.sessionId]:['--','read'])

@@ -211,7 +211,7 @@ Read the proposed jobs, levels, dependencies and field rules. Edit them before a
 Research uses a recent Claude Code with `--restricted` or Codex CLI with support for the
 [research settings](https://developers.openai.com/codex/config-reference/). Claude gets Read, Grep,
 Glob and the Helmio tools for its role. Codex starts read-only with shell commands, web search,
-apps, plugins and subagents turned off. It has a separate Codex home so it does not load your
+browser, computer control, apps, plugins and subagents turned off. It has a separate Codex home so it does not load your
 usual MCP servers. You may need to sign in there and trust Helmio's hooks once. Keep this home
 free of extra servers. Codex has no equivalent of Claude's strict tool list. Other built-in
 tools and settings managed by your organization may still apply.
