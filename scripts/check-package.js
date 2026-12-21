@@ -2,7 +2,8 @@
 // @ts-check
 // Checks a packaged app produced by electron-builder (dist/win-unpacked, dist/linux-unpacked, ...).
 //
-//   node scripts/check-package.js [unpackedDir] [--no-probe]
+//   node scripts/check-package.js [unpackedDir] [--no-probe] [--arch=x64]
+//     --arch: the app's processor when it is not this computer's (the Intel app on an Apple-silicon Mac)
 //
 // 1. Layout: app.asar holds package.json + the main entry; the core, the shared contract, ws and
 //    node-pty (with its native binaries and Windows helpers) are in app.asar.unpacked.
@@ -27,6 +28,7 @@ const { spawn, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
 const noProbe = args.includes('--no-probe');
+const arch = (args.find((a) => a.startsWith('--arch=')) || `--arch=${process.arch}`).slice('--arch='.length);
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
 function findUnpackedDir() {
@@ -93,16 +95,21 @@ async function main() {
   expectFile(path.join(ptyDir, 'lib', 'index.js'), 'unpacked node-pty/lib/index.js');
   // node-pty loads its binaries from build/Release (compiled at install) or, failing that, from
   // prebuilds/<platform>-<arch> (shipped in the package; what Windows uses).
-  const nativeDirs = [path.join(ptyDir, 'build', 'Release'), path.join(ptyDir, 'prebuilds', `${process.platform}-${process.arch}`)];
+  const nativeDirs = [path.join(ptyDir, 'build', 'Release'), path.join(ptyDir, 'prebuilds', `${process.platform}-${arch}`)];
   const natives = process.platform === 'win32'
     ? ['conpty.node', 'conpty_console_list.node', 'winpty-agent.exe', 'winpty.dll']
-    : ['pty.node'];
+    : process.platform === 'darwin' ? ['pty.node', 'spawn-helper'] : ['pty.node'];
   for (const f of natives) {
     const found = nativeDirs.map((d) => path.join(d, f)).find((p) => fs.existsSync(p));
     if (found) ok(`unpacked node-pty ${path.relative(ptyDir, found)}`);
-    else problems.push(`unpacked node-pty ${f} is missing (looked in build/Release and prebuilds/${process.platform}-${process.arch})`);
+    else problems.push(`unpacked node-pty ${f} is missing (looked in build/Release and prebuilds/${process.platform}-${arch})`);
   }
   expectFile(path.join(unpacked, 'node_modules', 'ws', 'index.js'), 'unpacked ws');
+  if (process.platform === 'darwin') {
+    const r = spawnSync('codesign', ['--verify', '--deep', '--strict', path.dirname(dir)], { encoding: 'utf8' });
+    if (r.status === 0) ok('the signature is intact (macOS calls the app damaged otherwise)');
+    else problems.push(`codesign --verify failed: ${(r.stderr || String(r.error)).trim()}`);
+  }
 
   if (!noProbe && problems.length === 0) {
     probe(exe, unpacked);

@@ -1,4 +1,4 @@
-# Helmio CI: tests on Windows (first target) and Linux, Windows installer as an artifact.
+# Helmio CI: tests on Windows (first target), macOS and Linux; the Windows installer and the Mac disk images as artifacts.
 # See docs/RELEASE.md.
 name: CI
 
@@ -144,4 +144,55 @@ jobs:
         with:
           name: linux-test-results
           path: test-results/
+          if-no-files-found: ignore
+
+  test-mac:
+    name: macOS - tests + disk images
+    runs-on: macos-15 # Apple silicon
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies (node-pty from its prebuilt binaries)
+        run: npm ci
+
+      - name: Unit + core tests
+        run: npm test
+
+      - name: End-to-end tests (Electron app + core)
+        run: npm run test:e2e
+
+      - name: Build disk images (Apple silicon + Intel)
+        run: npm run dist:mac
+
+      - name: Check packaged app (Apple silicon)
+        run: node scripts/check-package.js dist/mac-arm64/Helmio.app/Contents
+
+      # The Intel app runs here through Rosetta.
+      - name: Check packaged app (Intel)
+        run: node scripts/check-package.js dist/mac/Helmio.app/Contents --arch=x64
+
+      - name: Upload disk images
+        uses: actions/upload-artifact@v4
+        with:
+          name: Helmio-mac
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload test results and build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-test-results
+          path: |
+            test-results/
+            dist/builder-debug.yml
           if-no-files-found: ignore

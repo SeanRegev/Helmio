@@ -42,11 +42,15 @@ test('release notes link both installers of this version and say how to get past
   const notes = releaseNotes('1.2.3', 'me/app');
   assert.match(notes, /releases\/download\/v1\.2\.3\/Helmio-Setup-1\.2\.3\.exe/);
   assert.match(notes, /releases\/download\/v1\.2\.3\/Helmio-Portable-1\.2\.3\.exe/);
+  assert.match(notes, /releases\/download\/v1\.2\.3\/Helmio-mac-arm64-1\.2\.3\.dmg/);
+  assert.match(notes, /releases\/download\/v1\.2\.3\/Helmio-mac-x64-1\.2\.3\.dmg/);
   assert.match(notes, /More info → Run anyway/);
+  assert.match(notes, /Open Anyway/);
   // The file names match what electron-builder produces.
   const builder = /** @type {any} */ (yaml.load(fs.readFileSync(path.join(REPO, 'electron-builder.yml'), 'utf8')));
   assert.equal(builder.nsis.artifactName, '${productName}-Setup-${version}.${ext}');
   assert.equal(builder.portable.artifactName, '${productName}-Portable-${version}.${ext}');
+  assert.equal(builder.dmg.artifactName, '${productName}-mac-${arch}-${version}.${ext}');
   assert.equal(pkg.productName, 'Helmio');
 });
 
@@ -67,7 +71,7 @@ test('Release workflow: tag push only, tests and package check before publishing
   }
   assert.ok(order(/release\.js --check-tag/) < order(/npm ci/), 'a wrong tag fails before the slow steps');
   const pub = steps[publish];
-  assert.match(pub.run, /dist\/\*\.exe dist\/SHA256SUMS\.txt/);
+  assert.match(pub.run, /dist\/\*\.exe dist\/\*\.dmg dist\/SHA256SUMS\.txt/);
   assert.match(pub.run, /--target "\$GITHUB_SHA"/, 'creates the tag on the built commit when run by hand');
   // Run by hand: only from main, never over an existing tag, and the tag is still checked.
   const tagStep = steps[order(/release\.js --check-tag/)];
@@ -77,6 +81,12 @@ test('Release workflow: tag push only, tests and package check before publishing
   assert.match(pub.run, /--generate-notes/);
   assert.match(pub.run, /--prerelease/);
   assert.equal(pub.env.GH_TOKEN, '${{ github.token }}');
+  // The Mac disk images: tested and checked, there before the checksums, and no release without them.
+  const mac = wf.jobs['build-mac'];
+  assert.equal(job.needs, 'build-mac');
+  const macRuns = mac.steps.map((/** @type {any} */ s) => s.run || '').join('\n');
+  for (const re of [/npm test/, /npm run test:e2e/, /npm run dist:mac/, /check-package\.js dist\/mac-arm64/, /check-package\.js dist\/mac\/.* --arch=x64/]) assert.match(macRuns, re);
+  assert.ok(steps.findIndex((/** @type {any} */ s) => /download-artifact/.test(s.uses || '')) < order(/sha256sum \*\.exe \*\.dmg/));
   // No ${{ }} expressions inside run: scripts (the tag comes in through $GITHUB_REF_NAME).
   for (const s of steps) assert.doesNotMatch(s.run || '', /\$\{\{/, `step "${s.name}" interpolates an expression into a script`);
   assert.equal(pkg.scripts.release, 'node scripts/release.js');

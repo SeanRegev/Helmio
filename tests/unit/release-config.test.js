@@ -63,6 +63,30 @@ test('CI workflow: Windows and Linux jobs with pinned actions and the installer 
   assert.equal(upload.with['if-no-files-found'], 'error');
 });
 
+test('CI builds, checks and keeps the Mac disk images for both processors', () => {
+  const mac = ci.jobs['test-mac'];
+  assert.match(mac['runs-on'], /^macos-\d+$/);
+  const runs = mac.steps.map((/** @type {any} */ s) => s.run || '').join('\n');
+  for (const re of [/npm ci/, /npm test/, /npm run test:e2e/, /npm run dist:mac/, /check-package\.js dist\/mac-arm64/, /--arch=x64/]) assert.match(runs, re);
+  assert.ok(mac.steps.some((/** @type {any} */ s) => s.with && s.with.name === 'Helmio-mac' && s.with.path === 'dist/*.dmg'));
+  assert.deepEqual(builder.mac.target, [{ target: 'dmg', arch: ['arm64', 'x64'] }]);
+  assert.equal(builder.mac.identity, null, 'signed ad hoc in after-pack.js until there is a certificate');
+  assert.equal(builder.afterPack, 'scripts/after-pack.js');
+});
+
+test('node-pty on macOS: the helper of the installed version is found inside an app', () => {
+  const { fixHelperPath } = require('../../scripts/node-pty-mac.js');
+  const fixed = fixHelperPath(read('node_modules/node-pty/lib/unixTerminal.js'));
+  const line = /** @type {RegExpExecArray} */ (/helperPath\.replace\(\/.*'app\.asar\.unpacked'\)/.exec(fixed))[0];
+  const run = (/** @type {string} */ helperPath) => new Function('helperPath', `return ${line}`)(helperPath);
+  const right = '/Applications/Helmio.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty/x';
+  assert.equal(run(right), right);
+  assert.equal(run(right.replace('.unpacked', '')), right);
+  assert.equal(fixHelperPath(fixed), fixed, 'only once');
+  assert.throws(() => fixHelperPath('something else'), /node-pty-mac/);
+  for (const arch of ['arm64', 'x64']) assert.ok(fs.existsSync(path.join(REPO, 'node_modules', 'node-pty', 'prebuilds', `darwin-${arch}`, 'spawn-helper')));
+});
+
 test('electron-builder config: ids, targets, installer options', () => {
   assert.equal(builder.appId, 'dev.ccdashboard.app');
   assert.equal(builder.productName, 'Helmio');
