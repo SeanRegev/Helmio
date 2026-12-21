@@ -90,6 +90,29 @@ test('a failed job goes up one level and tries again, at most twice',t=>{
    assert.match(core.agents.get(p.plan.jobs[1].agentId).prompt,/unresolved.*a/i);
  }
 });
+test('a raised level keeps the planned one, so the pages can say why it changed',t=>{
+ const {p,j,tick,r}=begin(t,[job('a',[],1)]);
+ r.finish(p,j,'No findings');tick();
+ r.finish(p,j,'No findings');tick();
+ assert.deepEqual([j.planned,j.level,j.attempts],[1,3,3]);
+});
+test('a job the user stopped is a failed try: retried within the budget, never sent to its check',async t=>{
+ const {p,j,tick,core}=begin(t,[job('a',[],3)]);
+ const first=j.agentId;
+ core.research.saveFinding(p,{id:'f',jobId:j.id,attempt:j.attempts,status:'quote_ok',round:1});
+ core.agentsStop({id:first});
+ // Its finish_job was still on its way: refused.
+ const late=await core.delegate.handle(first,{id:1,method:'tools/call',params:{name:'finish_job',arguments:{summary:'Done'}}},new AbortController().signal);
+ assert.ok(late.result.isError);
+ tick(); // counted as a failed try
+ assert.equal(j.state,'waiting');
+ tick(); // and started again
+ assert.equal(j.checkerId,'','no check for a stopped job');
+ assert.equal(j.state,'running','tried again');
+ assert.notEqual(j.agentId,first);
+ assert.equal(j.attempts,2);
+ assert.equal(core.research.findings(p).find(f=>f.id==='f').status,'rejected','its findings do not count');
+});
 test('an agent that stops without finish_job is a failed attempt',t=>{
  const {r,j,tick}=begin(t);
  r.onHook(j.agentId,'Stop',{});

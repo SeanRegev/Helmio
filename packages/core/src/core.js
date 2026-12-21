@@ -25,6 +25,7 @@ const { crewArgs } = require('./crew');
 const { ToolStates } = require('./orchestrate/tool-state');
 const { PICKS } = require('./orchestrate/choose');
 const { codexArgs, codexCommand } = require('./codex');
+const { ExecSession, execArgs, findRollout } = require('./codex-exec');
 const { readCodexUsage } = require('./codex-usage');
 const { parseCodexPrompt, codexReady, normalizePayload } = require('./codex-screen');
 const { launcherName } = require('./hooks-settings');
@@ -430,7 +431,8 @@ class Core extends EventEmitter {
         && codexReady(term.screenText())) {
         // Codex sends its first hook with the first prompt: until then its input line says it is ready.
         this.update(id, (st, rt) => ({ status: withState(st, 'idle', {}, now), rt: { ...rt, stuck: false } }));
-      } else if (s.state === 'starting' && !r.hookSinceLaunch && now - r.launchAt > this.stuckMs) {
+      } else if (s.state === 'starting' && !r.hookSinceLaunch && now - r.launchAt > this.stuckMs && !(term instanceof ExecSession)) {
+        // (A research Codex has no start screen: it fails with a message instead.)
         // No hook since launch: Claude is probably on a screen (trust folder, login, update).
         this.update(id, (st, rt) => ({
           status: withState(st, 'needs_you', { message: /** @type {Agent} */ (this.agents.get(id)).provider === 'codex' ? CODEX_STUCK_MESSAGE : STUCK_MESSAGE, needsSince: rt.launchAt || now }, now),
@@ -901,6 +903,8 @@ class Core extends EventEmitter {
     try { more = this.delegate.launchFor(agent, sl.settingsPath); } catch (error) {
       if (agent.research) throw error;
     }
+    // Research Codex runs without its screen: see codex-exec.js.
+    if (codex && agent.research) return this.launchExec(agent, opts, more, sl);
     const prompt = resume ? opts.prompt || '' : [agent.prompt, opts.prompt].filter(Boolean).join('\n\n');
     const args = custom ? [] : codex
       ? codexArgs(agent, { resume: opts.resume && !neverRan, launcher: path.join(this.home, launcherName()), prompt: agent.prompt, followUp: opts.prompt, extra: more.args })
@@ -944,6 +948,78 @@ class Core extends EventEmitter {
     this.terms.set(agent.id, term);
     term.on('data', (data) => { this.emit('output', agent.id, data); if (custom) this.customOutput(agent.id); this.schedulePromptRead(agent.id, term); });
     term.on('exit', (code) => this.onExit(agent.id, term, code));
+  }
+
+  /**
+   * A research Codex agent: `codex exec --json`, one process per turn, never Codex's screen (its screen adds tools
+   * no setting removes). Its JSON lines become the hook events every other agent sends, so the status, the
+   * activity log and the research runner read it as they read any agent. A job runs one turn; the lead stays open
+   * and takes typed lines (and agents.send) as its next message, resumed with `codex exec resume <session id>`.
+   * @param {Agent} agent @param {{resume: boolean, prompt?: string}} opts
+   * @param {{args: string[]}} more launchFor's options @param {{env: Record<string, string>}} sl
+   */
+  launchExec(agent, opts, more, sl) {
+    const interactive = agent.research.part === 'lead';
+    const resume = Boolean(opts.resume && agent.sessionId);
+    const prompt = resume ? opts.prompt || '' : [agent.prompt, opts.prompt].filter(Boolean).join('\n\n');
+    const now = Date.now();
+    this.userStopped.delete(agent.id);
+    this.update(agent.id, (s, rt) => ({
+      status: withState(s, 'starting', { tool: '', detail: '' }, now),
+      rt: { ...rt, launchAt: now, hookSinceLaunch: false, stuck: false, turnStartedAt: 0 },
+    }));
+    let sb = this.scrollbacks.get(agent.id);
+    if (!sb) { sb = new Scrollback(); this.scrollbacks.set(agent.id, sb); }
+    let term;
+    /** @type {NodeJS.ProcessEnv} */
+    let env = {};
+    try {
+      const base = codexCommand(this.env);
+      env = this.agentEnv(agent, sl.env);
+      const o = { env: this.env, cwd: agent.cwd };
+      const line = (/** @type {string} */ p, /** @type {boolean} */ r) => {
+        const spec = spawnSpec(base, execArgs(agent, { resume: r, prompt: p, extra: more.args }), o);
+        if (spec.tooLong) throw new Error('The command line is too long for Windows.');
+        return spec;
+      };
+      const first = line(prompt || 'Continue.', resume);
+      term = new ExecSession({
+        file: first.file, args: (p, r) => line(p, r).args, cwd: agent.cwd, env, scrollback: sb, interactive,
+        prompt: interactive ? prompt : prompt || 'Continue.', resume,
+        intro: interactive ? 'Codex runs here without its own screen. Type a message and press Enter to send it.'
+          : 'Codex runs here without its own screen. This is the log of its job.',
+      });
+    } catch (e) {
+      const msg = `Could not start Codex: ${/** @type {Error} */ (e).message}`;
+      this.update(agent.id, (s) => ({ status: withState(s, 'exited', { detail: msg }) }));
+      const text = `\r\n${msg}\r\n`;
+      sb.push(text);
+      this.emit('output', agent.id, text);
+      this.broadcast('agent.exit', { id: agent.id, code: -1 });
+      return;
+    }
+    const session = term;
+    this.terms.set(agent.id, session);
+    const home = String(env.CODEX_HOME || '');
+    session.on('data', (data) => this.emit('output', agent.id, data));
+    session.on('hook', (/** @type {string} */ event, /** @type {any} */ payload) => {
+      // Codex's own record of the session gives usage and limits, as the transcript does in screen mode.
+      if ((event === 'SessionStart' || event === 'Stop') && session.sessionId) {
+        const file = findRollout(home, session.sessionId);
+        if (file) payload = { ...payload, transcript_path: file };
+      }
+      this.handleHook(agent.id, event, payload);
+    });
+    session.on('exit', (code) => {
+      this.onExit(agent.id, session, code);
+      if (session.lastError && !this.userStopped.has(agent.id)) {
+        this.update(agent.id, (s) => (s.state === 'exited' ? { status: { ...s, detail: session.lastError.slice(0, 300), updatedAt: Date.now() } } : null));
+      }
+    });
+    // The lead resumed without a message waits for the user.
+    if (interactive && !prompt) {
+      this.update(agent.id, (s, rt) => ({ status: withState(s, 'idle', {}, Date.now()), rt: { ...rt, hookSinceLaunch: true } }));
+    }
   }
 
   /**

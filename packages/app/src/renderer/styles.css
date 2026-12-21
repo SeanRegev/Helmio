@@ -439,6 +439,11 @@ kbd {
 }
 .sb-empty:hover { border-color: var(--accent); color: var(--text); }
 .sb-hint { padding: 12px 6px; color: var(--faint); font-size: 12px; }
+/* Research mode: agents of earlier rounds and other projects, folded */
+.sb-earlier { margin-top: 6px; }
+.sb-earlier > summary { cursor: pointer; padding: 6px; color: var(--muted, var(--faint)); font-size: 12px; border-radius: 6px; }
+.sb-earlier > summary:hover { background: var(--hover, rgba(127, 127, 127, 0.12)); }
+.sb-earlier > summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
 
 .sb-foot {
   flex: none; display: flex; align-items: center; gap: 8px;

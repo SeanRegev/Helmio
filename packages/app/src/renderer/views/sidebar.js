@@ -12,11 +12,13 @@ import { attachAgentMenu } from '../components/agent-menu.js';
 import { subagentBadge } from '../components/activity.js';
 import { sidebarSubagents } from '../components/subagent-cards.js';
 import { groupExternal, outsideBlock, otherFoldersBlock } from '../components/external.js';
-import { projectName, projectState } from '../components/research-logic.js';
+import { projectName, projectState, splitResearchAgents } from '../components/research-logic.js';
 
 const ALL_KEY = 'cc.sidebar.allSpaces';
 /** "All spaces" mode of the Agents list: a per-viewer convenience, kept in localStorage. */
 let allSpaces = (() => { try { return localStorage.getItem(ALL_KEY) === '1'; } catch { return false; } })();
+/** Research mode: is "Earlier (N)" open? Kept across redraws. */
+let earlierOpen = false;
 /** @param {boolean} on */
 function setAllSpaces(on) { allSpaces = on; try { localStorage.setItem(ALL_KEY, on ? '1' : '0'); } catch { /* storage unavailable */ } }
 
@@ -39,7 +41,10 @@ export function renderSidebar(root, s, act, ctx) {
   // v9: with the Research switch on, only this space's research agents.
   const research = s.research || null;
   const everySpace = allSpaces && !research;
-  const agents = sortAgents(s.entries.filter((e) => e.agent.spaceId === s.currentSpace && (!research || e.agent.research)));
+  const inSpace = sortAgents(s.entries.filter((e) => e.agent.spaceId === s.currentSpace && (!research || e.agent.research)));
+  // Research: the open project's current round; older agents fold under "Earlier (N)".
+  const split = research ? splitResearchAgents(inSpace, research.projects.find((p) => p.id === research.current)) : { now: inSpace, earlier: [] };
+  const agents = split.now;
   const groups = everySpace ? groupBySpace(s.entries, s.spaces) : [];
   const scrollTop = root.querySelector('.agent-list')?.scrollTop || 0;
 
@@ -94,6 +99,10 @@ export function renderSidebar(root, s, act, ctx) {
     return h('li', null, el, ctx ? sidebarSubagents(ctx, id) : null); // M4: child cards
   };
   const cards = agents.map(card);
+  const earlier = split.earlier.length ? h('details', {
+    class: 'sb-earlier', id: 'research-earlier', open: earlierOpen,
+    ontoggle: (/** @type {Event} */ ev) => { earlierOpen = /** @type {HTMLDetailsElement} */ (ev.currentTarget).open; },
+  }, h('summary', null, `Earlier (${split.earlier.length})`), h('ul', { class: 'agent-list earlier-list' }, split.earlier.map(card))) : null;
   // M3 Outside UI: outside sessions per space ("Outside the app (N)") and the ones in no space ("Other folders")
   const outside = ctx ? groupExternal(ctx.external(), s.spaces) : { bySpace: new Map(), other: [] };
   const outsideLi = (/** @type {string} */ sid) => { const b = ctx && outsideBlock(ctx, outside.bySpace.get(sid) || [], sid); return b ? h('li', { class: 'ext-li' }, b) : null; };
@@ -147,7 +156,8 @@ export function renderSidebar(root, s, act, ctx) {
         ? h('ul', { class: 'agent-list grouped' }, groupedItems, extGroups)
         : !everySpace && (agents.length || curOutside)
         ? h('ul', { class: 'agent-list' }, cards, curOutside)
-        : h('div', { class: 'sb-hint' }, research ? 'No research agents yet.' : everySpace ? 'No agents yet.' : space ? 'No agents in this space yet.' : s.spaces.length ? 'Pick a space to see its agents.' : 'No spaces yet.'),
+        : h('div', { class: 'sb-hint' }, research ? (split.earlier.length ? 'No agents in this round yet.' : 'No research agents yet.') : everySpace ? 'No agents yet.' : space ? 'No agents in this space yet.' : s.spaces.length ? 'Pick a space to see its agents.' : 'No spaces yet.'),
+      earlier,
     ),
 
     otherFolders,

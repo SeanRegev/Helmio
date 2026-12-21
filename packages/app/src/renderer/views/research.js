@@ -1,7 +1,7 @@
 // @ts-check
 import { h, mount } from '../dom.js';
 import { PAGES, KIND_CHOICES, SCORE_LINE, CHECK_LINE, currentPage, firstThis, pageHead, projectName, steps, levelChoices, paperOrder, sameForm, ownsLead,
-  kindName, scoreCells, pickText, waitsFor, jobState, adviceBadge, findingBadge, checkBadge } from '../components/research-logic.js';
+  kindName, scoreCells, pickText, waitsFor, levelText, jobState, adviceBadge, findingBadge, checkBadge } from '../components/research-logic.js';
 
 const row = (...children) => h('div', {class:'rs-row'}, ...children);
 const panel = (...children) => h('section', {class:'rs-panel'}, ...children);
@@ -208,12 +208,13 @@ export function createResearchView(ctx) {
         findings.filter(f=>f.jobId===j.id && f.round===p.round && f.status!=='rejected').map(f=>hint(f.claim+' — '+f.quote)),
         row(button('Accept',()=>act('decide',{jobId:j.id,ok:true})),button('Reject',()=>act('decide',{jobId:j.id,ok:false})))));
       const waits=waitsFor(all,j.after);
-      const line=jobRow(true,j,i,{level:'◆'+j.level,extra:review,details:facts([['Reason for the level',j.why],['Waits for',waits!=='–'&&'Job '+waits],
+      const lv=levelText(j);
+      const line=jobRow(true,j,i,{level:lv.short,extra:review,details:facts([['Reason for the level',j.why],['Level',lv.long],['Waits for',waits!=='–'&&'Job '+waits],
         ['Checked by',checkedBy(j)],['Unchecked summary',j.summary]])});
       const waiting=j.state==='waiting';
       const draw=()=>{
         const pick=waiting?known.get(j.id)||null:j.picked;
-        line.text({goal:j.goal,kind:j.kind,waits,level:'◆'+j.level});
+        line.text({goal:j.goal,kind:j.kind,waits,level:lv.short});
         line.pick(pick,j.level,waiting);
         mount(line.state,badge(jobState(all,j,pick)));
       };

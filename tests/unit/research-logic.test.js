@@ -95,6 +95,26 @@ test('pickText: a full plan says "Waiting: usage limit", any other wait its own 
  assert.equal(none.who,'Waiting');
  assert.match(none.why,/Codex \(signed out\)/);
 });
+test('research agents: this round of the open project now, the rest under Earlier, never a busy one',()=>{
+ const e=(id,research,state='stopped')=>({agent:{id,research},status:{state}});
+ const project={id:'p',round:2,leadId:'lead'};
+ const entries=[e('lead',{projectId:'p',part:'lead',round:1}),e('job2',{projectId:'p',part:'job',round:2}),
+   e('job1',{projectId:'p',part:'job',round:1}),e('old',{projectId:'p',part:'job'}),e('other',{projectId:'q',part:'job',round:2}),
+   e('needs',{projectId:'q',part:'job',round:1},'needs_you'),e('works',{projectId:'p',part:'job',round:1},'working')];
+ const {now,earlier}=api.splitResearchAgents(entries,project);
+ assert.deepEqual(now.map(x=>x.agent.id),['lead','job2','needs','works']);
+ assert.deepEqual(earlier.map(x=>x.agent.id),['job1','old','other']);
+ assert.deepEqual(api.splitResearchAgents(entries,null).now.map(x=>x.agent.id),['needs','works'],'no open project: only busy ones up top');
+});
+test('a level raised by failed tries says so',()=>{
+ assert.deepEqual(api.levelText({level:2}),{short:'◆2',long:''});
+ assert.deepEqual(api.levelText({level:2,planned:2}),{short:'◆2',long:''});
+ const once=api.levelText({level:2,planned:1});
+ assert.equal(once.short,'◆2 (was ◆1)');
+ assert.match(once.long,/after a failed try/);
+ const twice=api.levelText({level:3,planned:1});
+ assert.match(twice.long,/Planned at ◆1\. Raised to ◆3 after 2 failed tries/);
+});
 test('jobs are named by number, never by raw id',()=>{
  const jobs=[{id:'a',after:[],state:'done'},{id:'b',after:['a'],state:'running'},{id:'c',after:['b','a'],state:'waiting'}];
  assert.deepEqual(jobs.map(j=>api.waitsFor(jobs,j.after)),['–','1','1, 2']);

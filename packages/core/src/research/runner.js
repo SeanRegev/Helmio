@@ -131,7 +131,7 @@ class Runner {
       if(p.plannerId||!room())return;
       const pick=this.pick(space,{kind:'planner',level:4},tools,usage);
       if(pick.wait)return;
-      p.plannerId=this.db.spawn(p,'planner',pick,'Read skills/plan-research/SKILL.md. Plan this question. '+p.question.text).id;
+      p.plannerId=this.db.spawn(p,'planner',pick,'Follow the guides above. Plan this question. '+p.question.text).id;
       this.db.save(p);
       return;
     }
@@ -176,7 +176,7 @@ class Runner {
     const missing=p.plan.jobs.filter(x=>x.state==='unresolved').map(x=>x.id);
     const refs=this.references(p,j,checking);
     const task=checking?'Judge every finding using get_paper and save_verdict (supports, partly or no, with note).':
-      'Read '+skills[j.kind].map(s=>'skills/'+s+'/SKILL.md').join(' and ')+'. End with finish_job.';
+      'Follow the '+(skills[j.kind].length>1?'guides':'guide')+' above. End with finish_job.';
     const lookup='Use get_paper with paperId "findings" for complete records. '+(checking?
       'Read page 1 again after each verdict until all are judged. Check each source with its actual paperId.':
       'Read pages 1 through total for completed evidence. Check sources with their actual paperId.');
@@ -229,6 +229,8 @@ class Runner {
     }else{
       this.reject(p,j);
       j.state=j.attempts>=3?'unresolved':'waiting';
+      // A failed try is tried again one level higher. Keep the planned level, so the pages can say why it changed.
+      j.planned??=j.level;
       j.level=Math.min(5,j.level+1);
     }
     j.draft=null;

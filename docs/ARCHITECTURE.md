@@ -366,13 +366,31 @@ pending findings. After each verdict the next one moves to page one.
 On start and resume, Claude gets an explicit built-in list (Read, Grep and Glob), restricted mode,
 strict MCP configuration and a settings file for its part. The core skips custom loadouts and user
 status commands. Codex gets a read-only sandbox, no approval requests and only its part's tools on
-the Helmio server. It gets the bundled guides in the prompt because shell commands are disabled.
+the Helmio server. Both tools get the bundled guides in the prompt ("Follow the guide above"), so no agent looks for files.
 See the [Codex settings](https://developers.openai.com/codex/config-reference/) and
 [configuration layers](https://developers.openai.com/codex/config-advanced/).
 
 Codex merges server tables. A separate `CODEX_HOME` under `<CC_HOME>/research-codex` keeps the
 usual user configuration out. We never copy login files. Empty project root markers stop discovery
 in parent folders. A local `.codex/config.toml` in the research project blocks launch.
+
+Research Codex runs without its screen (codex-exec.js). In screen mode Codex 0.179 adds tools that no setting removes
+(`mcp__codex_tui__*` can start or message other Codex sessions; also `read_mcp_resource`, `view_image` and others).
+`Core.launchExec` runs `codex [the --disable list and -c tables of launchFor] --disable goals exec --json
+--skip-git-repo-check --sandbox read-only [--model] -- <prompt>`, one process per turn; `exec resume <session id>` continues.
+`code_mode_host` stays on: Codex calls MCP tools through it. An `ExecSession` stands in `core.terms` like an
+`AgentTerminal`. `execEvents` turns its JSON lines into the hook events every agent sends (thread.started →
+SessionStart, turn.started → UserPromptSubmit, tool items → PreToolUse/PostToolUse, turn.completed or turn.failed → Stop),
+and they go through `handleHook`: status, the activity log and the runner need no change. `logLine` writes a
+readable line to the scrollback, which the app shows read-only for a job. A job ends with its one turn; the lead stays
+open and takes typed lines and `agents.send` as its next message. Stop ends the process tree. Codex's own session file
+(`findRollout`) gives usage and limits. Codex outside research keeps its screen.
+
+`search_papers` checks every query first (`searchProblem` in research/tools.js): length, words and characters, and
+nothing that looks like a path, key, email, encoded data or a long number. The refusal says why. A tool call from an
+agent the user stopped is refused, so a late `finish_job` cannot send a stopped job to its check; the runner counts it as
+a failed try. A failed try raises the job's level by one and keeps the planned level in `planned` for the pages.
+Papers.js lets a service rest for 10 minutes after a 429.
 Codex has no strict built-in tool list or strict MCP switch. Machine policies and any servers added
 to the separate home can still apply. The sandbox limits writes. It does not keep local files secret.
 

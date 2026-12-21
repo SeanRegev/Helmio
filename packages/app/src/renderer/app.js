@@ -387,8 +387,11 @@ function ensureView(id, opts = {}) {
   let v = S.views.get(id);
   if (v && wantTab && !S.tabs.includes(id)) S.tabs.push(id);
   if (!v) {
+    const agent = S.entries.get(id)?.agent;
     v = new TerminalView({
       id, client, platform,
+      // A research Codex job runs without a screen: its view is a log (the lead still takes typed messages).
+      readOnly: Boolean(agent && agent.provider === 'codex' && agent.research && agent.research.part !== 'lead'),
       onFocus: () => {
         const i = S.layout.panes.indexOf(id);
         if (i >= 0 && i !== S.layout.focused) { S.layout = { ...S.layout, focused: i }; markFocus(); scheduleRender(); }

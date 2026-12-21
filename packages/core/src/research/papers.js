@@ -20,6 +20,8 @@ const clean=s=>htmlToPages(String(s||'').slice(0,30000)).join(' ');
 const origins={arxiv:'https://export.arxiv.org',s2:'https://api.semanticscholar.org',crossref:'https://api.crossref.org',openalex:'https://api.openalex.org'};
 const paths={arxiv:'/api/query',s2:'/graph/v1/paper/search',crossref:'/works',openalex:'/works'};
 const clock={now:Date.now,sleep:ms=>new Promise(resolve=>setTimeout(resolve,ms))};
+/** How long a service rests after it answered 429 (too many requests). */
+const REST_MS=10*60*1000;
 
 /** Convert the small Atom subset returned by arXiv. Bound each entry before parsing fields. */
 function atomEntries(xml){
@@ -90,14 +92,24 @@ class Papers {
     this.timer=timer;
     this.pending=new Map();
     this.next=new Map();
+    /** After a 429 a service rests: it is not asked until then (without a key, Semantic Scholar's shared pool is often full). */
+    this.resting=new Map();
   }
+  /** Is this service resting after a rate limit? @param {string} service */
+  rests(service){return (this.resting.get(service)||0)>this.timer.now();}
   request(service,url,max=4*MB){
     const task=(this.pending.get(service)||Promise.resolve()).then(async()=>{
+      if(this.rests(service))throw Error('Paper service is resting after a rate limit');
       const delay=(this.next.get(service)||0)-this.timer.now();
       if(delay>0)await this.timer.sleep(delay);
       this.next.set(service,this.timer.now()+(service==='arxiv'?3000:1000));
       const target=this.base?this.base+url.pathname+url.search:url.href;
       const res=await fetch(target,{redirect:'error',signal:AbortSignal.timeout(20000),headers:{'User-Agent':'Helmio/'+version}});
+      if(res.status===429){
+        this.resting.set(service,this.timer.now()+REST_MS);
+        await res.body?.cancel();
+        throw Error('Paper service rate limit');
+      }
       if(!res.ok||!res.body||Number(res.headers.get('content-length'))>max){
         await res.body?.cancel();
         throw Error('Paper service failed');
@@ -117,8 +129,10 @@ class Papers {
   async search({query,from='',before='',limit=10}){
     if(typeof query!=='string'||!query.trim()||query.length>300||/[@\\\r\n]|:\/\/|%40/i.test(query))throw Error('Use search words only');
     const count=Math.min(50,Math.max(1,Math.floor(limit)||10));
-    const asked=['arxiv','s2','crossref'];
-    if(this.key)asked.push('openalex');
+    const services=['arxiv','s2','crossref'];
+    if(this.key)services.push('openalex');
+    // A resting service is not asked at all: no request, no wait.
+    const asked=services.filter(s=>!this.rests(s)), skipped=services.filter(s=>this.rests(s));
     const responses=await Promise.allSettled(asked.map(async service=>{
       const url=new URL(paths[service],origins[service]);
       const params={
@@ -152,7 +166,7 @@ class Papers {
         }else { papers.push(p); rank.set(p,position); }
       }
     }
-    return {papers:papers.sort((a,b)=>rank.get(a)-rank.get(b)).slice(0,count),asked,failed};
+    return {papers:papers.sort((a,b)=>rank.get(a)-rank.get(b)).slice(0,count),asked,failed,skipped};
   }
   pages(dir,id,digest=''){
     if(!valid(id))return [];

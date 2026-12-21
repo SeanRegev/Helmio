@@ -76,24 +76,23 @@ class Projects {
     const p={id,spaceId,name,dir,lead,leadId:'',state:'question',round:1,question:question(tidy(text)),
       plan:null,budget:20,spent:blank(),pausedWhy:'',before,searches:[],catalog:[],results:null,createdAt:Date.now()};
     this.projects.set(id,p);
-    p.leadId=this.spawn(p,'lead',{tool:lead},'Read skills/shape-question/SKILL.md. Help me shape a question. '+p.question.text).id;
+    p.leadId=this.spawn(p,'lead',{tool:lead},'Follow the guide above. Help me shape a question. '+p.question.text).id;
     return this.save(p);
   }
   spawn(p,part,pick,prompt,jobId=''){
     this.checkFolder(p);
-    if(pick.tool==='codex'){
-      // Shell access is off. Supply trusted guides directly from the app.
-      const kind=p.plan?.jobs.find(j=>j.id===jobId)?.kind;
-      const names=part==='lead'?['shape-question']:part==='planner'?['plan-research']:part==='job'?skills[kind]:[];
-      const read=(...parts)=>fs.readFileSync(path.join(__dirname,'skills',...parts),'utf8');
-      const guides=names.map(name=>read(name,'SKILL.md'));
-      if(part==='planner')guides.push(read('rules','ml.md'));
-      prompt=['Use the guides and data here in place of local files. Use only the available tools.',
-        ...guides,prompt].join('\n').slice(0,5900);
-    }
+    // The trusted guides come from the app, in the prompt, for both tools: the instructions say "Follow the guide
+    // above", so no agent goes looking for files (a Codex job once asked read_mcp_resource for a SKILL.md).
+    const kind=p.plan?.jobs.find(j=>j.id===jobId)?.kind;
+    const names=part==='lead'?['shape-question']:part==='planner'?['plan-research']:part==='job'?skills[kind]||[]:[];
+    const read=(...parts)=>fs.readFileSync(path.join(__dirname,'skills',...parts),'utf8');
+    const guides=names.map(name=>read(name,'SKILL.md'));
+    if(part==='planner')guides.push(read('rules','ml.md'));
+    if(guides.length||pick.tool==='codex')prompt=['Use the guides and data here in place of local files. Use only the available tools.',
+      ...guides,prompt].join('\n').slice(0,5900);
     return this.core.agentsCreate({name:p.name.slice(0,30)+' '+part,spaceId:p.spaceId,provider:pick.tool,
       model:pick.model,effort:pick.effort,mode:pick.tool==='codex'?'plan':'default',role:{id:'research'},prompt},
-      {research:{projectId:p.id,part,jobId},createdBy:part==='lead'?undefined:''});
+      {research:{projectId:p.id,part,jobId,round:p.round},createdBy:part==='lead'?undefined:''});
   }
   get({id}){
     const project=this.project(id);

@@ -9,6 +9,7 @@ const {Core}=require('../../packages/core/src/core');
 const {spawnSpec,splitCommand}=require('../../packages/core/src/command');
 const {hookArgs}=require('../../packages/core/src/codex');
 const {launcherName}=require('../../packages/core/src/hooks-settings');
+const {ExecSession,SCREEN_ONLY}=require('../../packages/core/src/codex-exec');
 
 // Catch the actual final arguments before a terminal or a tool can start.
 function setup(t){
@@ -40,6 +41,24 @@ function setup(t){
       }
       seen=undefined;
       Core.prototype.launch.call(core,a,{resume});
+      if(codex&&part){
+        // Research Codex runs as `codex exec --json`, without its screen and its screen-only tools (codex-exec.js).
+        const term=core.terms.get(a.id);
+        assert.ok(term instanceof ExecSession,'a research Codex is an exec session, not a terminal');
+        const limits=['--disable','shell_tool','--disable','apps','--disable','plugins','--disable','multi_agent',
+          '--disable','unified_exec','--disable','browser_use','--disable','browser_use_external','--disable','in_app_browser','--disable','computer_use','--disable','image_generation',
+          '-c','web_search="disabled"','-c','project_root_markers=[]'];
+        const want=[...limits,'-c',server,'--disable','goals','-c','approval_policy="never"',
+          'exec','--json','--skip-git-repo-check','--sandbox','read-only',...(resume?['resume',a.sessionId]:[]),'--','read'];
+        assert.deepEqual(term.spec.args('read',resume),spawnSpec(base,want,{env:core.env,cwd:a.cwd}).args);
+        for(const flag of SCREEN_ONLY)assert.ok(!want.includes(flag),flag+' is a screen-only flag');
+        assert.ok(!want.some(x=>/^hooks\./.test(x)),'no hooks: exec mode reports through its JSON lines');
+        assert.equal(term.spec.env.CODEX_HOME,path.join(home,'research-codex'));
+        assert.equal(term.spec.env.CC_STATUSLINE,undefined);
+        assert.equal(seen,undefined,'no pseudo terminal');
+        term.kill(); // before its first turn starts: nothing is run
+        continue;
+      }
       const args=codex?[
         ...(resume?['resume']:[]),'--no-daemon','--no-alt-screen',...hookArgs(path.join(home,launcherName())),
         ...(part?['--disable','shell_tool','--disable','apps','--disable','plugins','--disable','multi_agent',

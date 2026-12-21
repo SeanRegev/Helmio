@@ -66,6 +66,38 @@ test('requests carry no user details',async t=>{
     assert.doesNotMatch(JSON.stringify(req),/@|%40/);
   }
 });
+test('Semantic Scholar: at most one request a second, and after a 429 it rests for 10 minutes',async t=>{
+  let now=0, limited=true;
+  const clock={now:()=>now,sleep:async ms=>{now+=ms;}};
+  const s2=[];
+  t.mock.method(global,'fetch',async url=>{
+    const u=new URL(url);
+    if(u.pathname==='/graph/v1/paper/search'){
+      s2.push(now);
+      return limited?new Response('Too Many Requests',{status:429}):new Response(answers[u.pathname]);
+    }
+    return new Response(answers[u.pathname]);
+  });
+  const api=new Papers({env:{CC_PAPERS_BASE:'http://127.0.0.1:1'},clock});
+  const first=await api.search({query:'sleep'});
+  assert.deepEqual(first.failed,['s2']);
+  assert.equal(first.papers.length>0,true,'the other services still answer');
+  // Resting: not asked at all, so no request and no failure to count.
+  now+=60*1000;
+  const resting=await api.search({query:'sleep'});
+  assert.equal(s2.length,1);
+  assert.deepEqual(resting.skipped,['s2']);
+  assert.ok(!resting.asked.includes('s2')&&!resting.failed.includes('s2'));
+  // Ten minutes after the 429 it is asked again.
+  now=10*60*1000+1;
+  limited=false;
+  const back=await api.search({query:'sleep'});
+  assert.equal(s2.length,2);
+  assert.deepEqual([back.failed,back.skipped],[[],[]]);
+  // Two searches at once: the second request waits a second.
+  await Promise.all([api.search({query:'a'}),api.search({query:'b'})]);
+  assert.ok(s2[3]-s2[2]>=1000,'one a second');
+});
 test('arXiv gets one request at a time, at the pace of its terms',async t=>{
   const {seen,query}=setup(t);
   await Promise.all([query(),query()]);

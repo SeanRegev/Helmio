@@ -112,6 +112,34 @@ export function pickText(pick, level) {
   return {who, model:[modelLabel(pick.model),pick.effort].filter(Boolean).join(', '), wait:false,
     why: pick.why || (pick.fixed ? `The difficulty table always uses ${who} at level ${level}.` : `Only ${who} can run now.`)};
 }
+/**
+ * The research agents to list now, and the earlier ones to fold away: the open project's lead and the agents of
+ * its current round stay, and so does any agent that is working or needs you (never hide those). Agents of earlier
+ * rounds, of other projects and from before rounds were recorded go under "Earlier".
+ * @param {{agent: any, status?: any}[]} entries @param {{id: string, round?: number, leadId?: string}|null|undefined} project
+ * @returns {{now: any[], earlier: any[]}}
+ */
+export function splitResearchAgents(entries, project) {
+  /** @type {any[]} */ const now = [];
+  /** @type {any[]} */ const earlier = [];
+  for (const e of entries) {
+    const r = e.agent.research || {};
+    const busy = ['working', 'needs_you', 'starting'].includes(e.status?.state);
+    const current = Boolean(project) && r.projectId === project?.id && (e.agent.id === project?.leadId || r.round === project?.round);
+    (current || busy ? now : earlier).push(e);
+  }
+  return { now, earlier };
+}
+/**
+ * A job's level, and why it is not the planned one: each failed try is tried again one level higher (research/runner.js).
+ * @param {{level: number, planned?: number}} j @returns {{short: string, long: string}}
+ */
+export function levelText(j) {
+  const up = Number.isInteger(j.planned) && j.level > /** @type {number} */ (j.planned) ? j.level - /** @type {number} */ (j.planned) : 0;
+  if (!up) return { short: `◆${j.level}`, long: '' };
+  return { short: `◆${j.level} (was ◆${j.planned})`,
+    long: `Planned at ◆${j.planned}. Raised to ◆${j.level} after ${up === 1 ? 'a failed try' : `${up} failed tries`}: a failed try is tried again one level higher, so the pick can change.` };
+}
 /** The numbers of the jobs this one waits for. Users never see raw job ids. @param {any[]} jobs @param {string[]} after */
 export function waitsFor(jobs, after) {
   return jobs.flatMap((j,i) => after.includes(j.id) ? [i+1] : []).join(', ') || '–';

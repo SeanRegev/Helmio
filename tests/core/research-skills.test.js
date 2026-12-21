@@ -44,6 +44,27 @@ test('adapted skills keep their credit',()=>{
  assert.match(s,/original|Adapted from/);
 });
 
+test('both tools get the guides in the prompt and are told to follow them, never to read a file',t=>{
+ for(const tool of ['claude','codex']){
+   const {core,call}=fixture(t);
+   const p=call('create',{spaceId:core.spacesList()[0].id,name:'Sleep',lead:tool});
+   const db=core.research;
+   const lead=core.agents.get(p.leadId).prompt;
+   assert.ok(lead.includes(read('shape-question','SKILL.md')),tool);
+   assert.match(lead,/Follow the guide above\. Help me shape a question\./);
+   const planner=db.spawn(p,'planner',{tool},'Follow the guides above. Plan this question.');
+   assert.ok(planner.prompt.includes(read('plan-research','SKILL.md'))&&planner.prompt.includes(read('rules','ml.md')));
+   for(const [kind,word] of [['read','guide'],['gaps','guides']]){
+     const j={kind,id:'g',goal:'Look',after:[],state:'waiting'};
+     p.plan={jobs:[j],rules:[]};
+     const text=db.runner.prompt(p,j,false);
+     assert.match(text,new RegExp('^Follow the '+word+' above\\. End with finish_job\\.'));
+     const agent=db.spawn(p,'job',{tool},text,j.id);
+     for(const name of skills[kind])assert.ok(agent.prompt.includes(read(name,'SKILL.md')),tool+' '+name);
+     for(const prompt of [lead,planner.prompt,agent.prompt])assert.doesNotMatch(prompt,/Read skills\//);
+   }
+ }
+});
 test('without a shell Codex receives the bundled guides in its prompt',t=>{
  const {core,call}=fixture(t);
  const p=call('create',{spaceId:core.spacesList()[0].id,name:'Sleep',lead:'codex'});

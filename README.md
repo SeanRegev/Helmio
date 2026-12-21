@@ -216,11 +216,19 @@ From level 3 another agent checks the work, and the check goes to the other tool
 
 Research uses a recent Claude Code with `--restricted` or Codex CLI with support for the
 [research settings](https://developers.openai.com/codex/config-reference/). Claude gets Read, Grep,
-Glob and the Helmio tools for its role. Codex starts read-only with shell commands, web search,
-browser, computer control, apps, plugins and subagents turned off. It has a separate Codex home so it does not load your
-usual MCP servers. You may need to sign in there and trust Helmio's hooks once. Keep this home
-free of extra servers. Codex has no equivalent of Claude's strict tool list. Other built-in
-tools and settings managed by your organization may still apply.
+Glob and the Helmio tools for its role. Codex runs without its own screen (`codex exec --json`, one run per turn): its screen
+adds tools that can start or message other Codex sessions, and no setting removes them. Its card opens a read-only log of
+what it does; a Codex lead takes your messages there instead (type a line, press Enter). Codex starts read-only with shell
+commands, web search, browser, computer control, apps, plugins and subagents turned off. It has a separate Codex home so it
+does not load your usual MCP servers. You may need to sign in there once (`codex login` with `CODEX_HOME` set to
+`research-codex` in Helmio's folder). Keep this home free of extra servers. Codex has no equivalent of Claude's strict
+tool list. Other built-in tools and settings managed by your organization may still apply. Codex outside research
+keeps its normal screen.
+
+Every paper search is checked before it leaves your computer: at most 200 characters and 12 words, letters, digits,
+spaces and `- ' . , : ( ) /` only. A search that looks like a file path, a key or token, an email address, encoded data
+or a long number is refused, and the agent is told why. A job that fails or that you stop counts as a failed try:
+it is tried again one level higher (the table shows the planned level beside it), at most three times.
 
 Choose 10, 20 or 40 weekly points per tool. Other agents on those accounts count too.
 At the limit, new jobs wait while work already underway can finish. With missing weekly limits the fallback
@@ -230,7 +238,8 @@ For phone use, try `/rc` in a Claude lead terminal and leave the computer on. As
 The commands `approve question`, `approve plan`, `pause` and `continue` must be separate messages.
 Phone delivery of these commands and Codex remote access have not been verified. Use the desktop for level 5 decisions.
 
-Search words and date filters go to arXiv, Semantic Scholar and Crossref. OpenAlex is optional.
+Search words and date filters go to arXiv, Semantic Scholar and Crossref, at most one request a second each (arXiv one
+every three seconds). A service that answers "too many requests" is left out for 10 minutes. OpenAlex is optional.
 Its key is stored in plain text in the local app settings. Search with public terms only.
 Helmio does not add account names, email addresses or project paths to searches. Open paper downloads
 send a publication identifier or use the open PDF address. To add a PDF yourself, paste its full local path.

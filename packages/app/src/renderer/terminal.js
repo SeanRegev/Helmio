@@ -58,9 +58,11 @@ export class TerminalView {
    *   onFocus?: () => void,
    *   onError?: (msg: string) => void,
    *   backend?: { input: string, resize: string, attach: () => Promise<{replay?: string}>, detach: () => void },
+   *   readOnly?: boolean,
    * }} o
    *   backend: drive something other than an agent (a terminal dashboard): the RPC methods for keys and size,
    *   and how to attach / detach. Omitted = an agent, exactly as before.
+   *   readOnly: a log, not a terminal (a research Codex job, which runs without a screen): keys are not sent.
    */
   constructor(o) {
     this.id = o.id;
@@ -73,6 +75,7 @@ export class TerminalView {
     this.el = document.createElement('div');
     this.el.className = 'term-slot';
     this.el.dataset.agent = o.id;
+    if (o.readOnly) this.el.dataset.readonly = 'true';
     this.ready = false;
     /** @type {string[]} output that arrived before the replay was written */
     this.early = [];
@@ -85,7 +88,8 @@ export class TerminalView {
       fontSize: appearance.fontSize,
       lineHeight: 1,  // >1 leaves gaps in box-drawing characters with the DOM renderer
       letterSpacing: 0,
-      cursorBlink: true,
+      cursorBlink: !o.readOnly,
+      disableStdin: Boolean(o.readOnly),
       cursorStyle: 'bar',
       cursorInactiveStyle: 'outline',
       scrollback: 10000,

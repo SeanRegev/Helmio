@@ -24,7 +24,7 @@ function researchMethods({broadcast,methods}) {
     'research.create': ({name,spaceId,lead}) => {
       const id = String(all.size+1);
       const agent = methods['agents.create']({name:name+' lead',spaceId,provider:lead,role:{id:'research'}});
-      agent.research={projectId:id,part:'lead',jobId:''};
+      agent.research={projectId:id,part:'lead',jobId:'',round:1};
       broadcast('agent.updated',{agent});
       const leadId=agent.id;
       const p = {id,name,spaceId,leadId,state:'question',question:{text:'',checks:[]},round:1,budget:20,
