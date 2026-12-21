@@ -79,6 +79,12 @@ async function findCore(home) {
 }
 
 /**
+ * V8 options for the core: it lives as long as the computer is on and mostly waits, so a small heap is worth more than
+ * speed. Measured with 8 agents: 16 MB less.
+ */
+const CORE_FLAGS = Object.freeze(['--max-semi-space-size=1', '--optimize-for-size']);
+
+/**
  * How to start the core.
  * - Installed app: Electron's own binary as Node (ELECTRON_RUN_AS_NODE=1).
  * - Development: system `node`, or CC_CORE_NODE.
@@ -98,11 +104,11 @@ function coreCommand(o) {
   delete env.CC_CORE_ENTRY;
   if (o.isPackaged) {
     env.ELECTRON_RUN_AS_NODE = '1';
-    return { command: o.execPath, args: [entry], env };
+    return { command: o.execPath, args: [...CORE_FLAGS, entry], env };
   }
   delete env.ELECTRON_RUN_AS_NODE;
   const command = env.CC_CORE_NODE || (process.platform === 'win32' ? 'node.exe' : 'node');
-  return { command, args: [entry], env };
+  return { command, args: [...CORE_FLAGS, entry], env };
 }
 
 /**
@@ -162,4 +168,4 @@ async function ensureCore(o) {
   return info;
 }
 
-module.exports = { readCoreJson, isPidAlive, checkHealth, findCore, coreCommand, spawnCore, waitForCore, ensureCore };
+module.exports = { CORE_FLAGS, readCoreJson, isPidAlive, checkHealth, findCore, coreCommand, spawnCore, waitForCore, ensureCore };
