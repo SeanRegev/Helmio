@@ -70,6 +70,7 @@ test('CI builds, checks and keeps the Mac disk images for both processors', () =
   for (const re of [/npm ci/, /npm test/, /npm run test:e2e/, /npm run dist:mac/, /check-package\.js dist\/mac-arm64/, /--arch=x64/]) assert.match(runs, re);
   assert.ok(mac.steps.some((/** @type {any} */ s) => s.with && s.with.name === 'Helmio-mac' && s.with.path === 'dist/*.dmg'));
   assert.deepEqual(builder.mac.target, [{ target: 'dmg', arch: ['arm64', 'x64'] }]);
+  assert.match(pkg.scripts['dist:mac'], /--mac dmg --arm64 --x64 /, 'a target on the command line replaces the arch list of the config');
   assert.equal(builder.mac.identity, null, 'signed ad hoc in after-pack.js until there is a certificate');
   assert.equal(builder.afterPack, 'scripts/after-pack.js');
 });
