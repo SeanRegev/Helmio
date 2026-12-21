@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Helmio for Mac.** Disk images for Apple silicon and Intel, macOS 11 or newer. Helmio finds `claude` and `codex` the way your
+  Terminal does, and offers to move itself to Applications when it is opened from the disk image. The app is not notarized by
+  Apple yet, so the first start needs **Open Anyway** (see the README). `Ctrl+Tab` switches tabs on a Mac.
+
 ## 0.9.0
 
 Includes everything listed under 0.8.0, which had no download of its own.

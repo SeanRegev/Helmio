@@ -8,6 +8,7 @@ Every push and pull request runs `.github/workflows/ci.yml` on GitHub Actions:
 |---|---|---|
 | **Windows - tests + installer** (`test-windows`) | `windows-2022`, Node 22 | `npm ci` (node-pty installs from its prebuilt Windows binaries; nothing is compiled) → `npm test` (unit tests + core tests: the real core runs `tests/fake-claude.js` in ConPTY) → `npm run test:e2e` (Electron app + core) → `npx electron-builder --win nsis portable --publish never` → `node scripts/check-package.js dist/win-unpacked` → upload `dist/*.exe` |
 | **Linux - tests + e2e** (`test-linux`) | `ubuntu-latest`, Node 22 | `npm ci` → `npm test` → `xvfb-run -a npm run test:e2e` → `electron-builder --linux dir` + package check (validates the packaging config) → upload `test-results/` (screenshots, core logs) |
+| **macOS - tests + disk images** (`test-mac`) | `macos-15` (Apple silicon), Node 22 | `npm ci` → `npm test` → `npm run test:e2e` → `npm run dist:mac` → `check-package.js` for the Apple-silicon app and, through Rosetta, the Intel app → upload `dist/*.dmg` |
 
 `scripts/check-package.js` fails the build if the packaged app is missing files the installed core needs from
 disk, if node-pty can't open a terminal when run by the packaged exe as Node (`ELECTRON_RUN_AS_NODE=1`), or if a
@@ -29,14 +30,15 @@ git push origin main --follow-tags
 with `origin/main`; it runs `npm test`, then `npm version`, which bumps `package.json` + `package-lock.json`,
 commits *"Release vX.Y.Z"* and creates the tag `vX.Y.Z`. Add `--push` to push `main` and the tag in one go.
 
-The tag starts `.github/workflows/release.yml` (Windows, `windows-2022`):
+The tag starts `.github/workflows/release.yml`. The `build-mac` job tests and builds the disk images first; then `release-windows`
+(`windows-2022`) does the rest and publishes both, so a release never misses one:
 
 1. `node scripts/release.js --check-tag <tag>`: the tag must be `vMAJOR.MINOR.PATCH[-suffix]` and equal the
    `package.json` version, or the run stops before anything slow. (Run by hand: the tag is `v<package.json version>`,
    only from `main`, and only if it doesn't exist yet.)
 2. `npm ci` → `npm test` → `npm run test:e2e` → `electron-builder --win nsis portable` → `check-package.js`.
-3. `SHA256SUMS.txt` for the two exe files.
-4. `gh release create`: a GitHub Release titled *Helmio X.Y.Z* with the installer, the portable exe and the
+3. `SHA256SUMS.txt` for the exe files and the disk images.
+4. `gh release create`: a GitHub Release titled *Helmio X.Y.Z* with the installer, the portable exe, the disk images and the
    checksums. Its notes are an install section (`release.js --notes`) followed by GitHub's generated changelog
    (merged pull requests and contributors since the previous tag). A version with a suffix becomes a **pre-release**.
 
@@ -79,6 +81,16 @@ Every CI run also keeps the installer as a workflow artifact for 30 days:
    Start-menu entry, **Helmio**.
 4. Uninstall from **Settings → Apps → Installed apps → Helmio**. Your data in `%USERPROFILE%\.cc-dashboard`
    (spaces, agents) is kept.
+
+## The Mac app
+
+- **Not notarized.** That needs a paid Apple Developer account. Until then `scripts/after-pack.js` signs the app ad hoc (Apple
+  silicon refuses unsigned apps) and users click **Open Anyway** once. With a certificate: remove `mac.identity: null` and the
+  `codesign` call, turn on `hardenedRuntime` and `notarize`, and give the workflows the secrets.
+- **node-pty 1.1.0** publishes its Mac helper without the execute permission and looks for it in the wrong folder inside an app.
+  `scripts/node-pty-mac.js` fixes both, and fails the build when a new node-pty no longer matches.
+- **PATH:** an app opened from Finder gets only system folders, so the installed core asks the login shell (`core/src/mac-path.js`).
+- **Moving:** opened from the disk image or a translocated copy, the app offers to move to Applications (`main/mac-install.js`).
 
 ## Building locally
 
