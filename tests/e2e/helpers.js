@@ -46,7 +46,7 @@ function loadElectronDriver() {
 
 /** A fresh temp CC_HOME. */
 function makeCcHome(prefix = 'cc-e2e-') {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix))); // on macOS the temp folder is behind a symlink
 }
 
 function removeCcHome(ccHome) {

@@ -19,7 +19,7 @@ function claudeCmd(script = FAKE) {
 }
 
 function tempHome() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'cc-core-test-'));
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-core-test-'))); // on macOS the temp folder is behind a symlink
 }
 
 function rmrf(dir) {
