@@ -746,7 +746,9 @@ class Core extends EventEmitter {
       agent.research = opts.research;
       agent.cwd = this.research.project(opts.research.projectId).dir;
       agent.role = roleOf('research');
-      agent.mode = 'plan';
+      // Claude in plan mode asks before every MCP call, allow rules or not, and refuses tools that save state.
+      // Its research agents stay read only through --tools=Read,Grep,Glob and the deny list (delegate.js).
+      agent.mode = provider === 'claude' ? 'default' : 'plan';
     }
     if (params.worktree) agent.worktree = cwd;
     if (made) agent.branch = made.branch;

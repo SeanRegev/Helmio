@@ -93,7 +93,7 @@ test('launch',t=>{
  const names=toolsFor('checker').map(x=>x.name);
  const launch=provider=>{
    const agent=make('checker',0,provider);
-   assert.equal(agent.mode,'plan');
+   assert.equal(agent.mode,provider==='claude'?'default':'plan');
    return core.delegate.launchFor(agent,core.settingsPath);
  };
  const {permissions}=JSON.parse(fs.readFileSync(launch('claude').settingsPath));

@@ -48,7 +48,7 @@ function setup(t){
         '-c',server,'--sandbox',part?'read-only':'workspace-write','--ask-for-approval',part?'never':'on-request',
         ...(resume?[a.sessionId]:['--','read'])
       ]:[
-        resume?'--resume':'--session-id',a.sessionId,'--settings',settings,'--permission-mode',part?'plan':'acceptEdits',
+        resume?'--resume':'--session-id',a.sessionId,'--settings',settings,'--permission-mode',part?'default':'acceptEdits',
         '--mcp-config='+path.join(home,'helmio-mcp.json'),
         ...(part?['--restricted','--tools=Read,Grep,Glob','--strict-mcp-config']:[]),
         ...(resume?[]:part?['--','read']:['read'])

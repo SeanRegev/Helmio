@@ -695,7 +695,7 @@ function renderChrome() {
   const research = researchOn();
   els.mode.disabled = !space;
   els.mode.setAttribute('aria-checked', String(research));
-  els.mode.title = !space ? 'Add a space first' : `Research is ${research ? 'on' : 'off'} for ${space.name}. Your agents keep running when you switch.`;
+  els.mode.title = !space ? (S.spaces.length ? 'Pick a space first' : 'Add a space first') : `Research is ${research ? 'on' : 'off'} for ${space.name}. Your agents keep running when you switch.`;
   if (research) document.documentElement.dataset.mode = 'research'; else delete document.documentElement.dataset.mode;
   mount(els.crumb, space
     ? h('span', { class: 'crumb-space', title: space.path }, icon('folder'), h('span', { class: 'crumb-name' }, space.name))

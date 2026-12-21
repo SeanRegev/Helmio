@@ -92,7 +92,7 @@ class Projects {
         ...guides,prompt].join('\n').slice(0,5900);
     }
     return this.core.agentsCreate({name:p.name.slice(0,30)+' '+part,spaceId:p.spaceId,provider:pick.tool,
-      model:pick.model,effort:pick.effort,mode:'plan',role:{id:'research'},prompt},
+      model:pick.model,effort:pick.effort,mode:pick.tool==='codex'?'plan':'default',role:{id:'research'},prompt},
       {research:{projectId:p.id,part,jobId},createdBy:part==='lead'?undefined:''});
   }
   get({id}){
