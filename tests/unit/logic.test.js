@@ -183,6 +183,8 @@ test('shortcutFor: copy/paste with Ctrl+Shift, Cmd on macOS', async () => {
   assert.deepEqual(L.shortcutFor(kev('V', { ctrl: true, shift: true, code: 'KeyV' })), { action: 'paste' });
   assert.deepEqual(L.shortcutFor(kev('t', { meta: true }), 'darwin'), { action: 'newAgent' });
   assert.equal(L.shortcutFor(kev('t', { ctrl: true }), 'darwin'), null);
+  assert.deepEqual(L.shortcutFor(kev('Tab', { ctrl: true }), 'darwin'), { action: 'nextTab' }, 'Cmd+Tab is macOS\'s own');
+  assert.deepEqual(L.shortcutFor(kev('Tab', { ctrl: true, shift: true }), 'darwin'), { action: 'prevTab' });
   assert.equal(L.shortcutFor(kev('c', { ctrl: true }), 'darwin'), null);
 });
 

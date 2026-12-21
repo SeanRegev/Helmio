@@ -220,6 +220,8 @@ export function shiftEnterNewline(ev) {
 export function shortcutFor(ev, platform = 'win32') {
   // F2: rename / change role of the focused agent (no modifier; Claude Code doesn't use F2).
   if ((ev.key === 'F2' || ev.code === 'F2') && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) return { action: 'editAgent' };
+  // Cmd+Tab belongs to macOS, so tabs switch with Ctrl+Tab there too.
+  if (platform === 'darwin' && ev.ctrlKey && !ev.metaKey && !ev.altKey && (ev.key === 'Tab' || ev.code === 'Tab')) return { action: ev.shiftKey ? 'prevTab' : 'nextTab' };
   const mod = platform === 'darwin' ? ev.metaKey : ev.ctrlKey;
   if (!mod || ev.altKey) return null;
   if (platform !== 'darwin' && ev.metaKey) return null;
