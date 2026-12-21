@@ -14,7 +14,7 @@ const RENDERER = path.join(__dirname, '..', '..', 'packages', 'app', 'src', 'ren
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cc-settings-'));
 
 test('defaults: dark, 13px, the terminal font, all notifications, sound on, agents use the claude.ai login, Opus advisor', () => {
-  assert.deepEqual(validateSettings({}), { theme: 'dark', terminalFontSize: 13, terminalFontFamily: DEFAULT_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, tools: null, customTools: [] });
+  assert.deepEqual(validateSettings({}), { theme: 'dark', terminalFontSize: 13, terminalFontFamily: DEFAULT_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, sleepMinutes: 0, keepAwake: [], tools: null, customTools: [] });
   assert.equal(DEFAULTS.useSubscription, true);
   assert.equal(DEFAULTS.showCodeburnSuggestions, true);
   assert.deepEqual(validateSettings(null), { ...DEFAULTS });
@@ -29,7 +29,7 @@ test('the default font is the one terminal.js uses', async () => {
 
 test('valid values are kept, unknown keys are dropped', () => {
   const s = validateSettings({ theme: 'light', terminalFontSize: 18, terminalFontFamily: 'Fira Code', notifications: 'needs_you', sound: false, useSubscription: false, advisor: 'sonnet', showCodeburnSuggestions: false, evil: 1, __proto__: { x: 1 } });
-  assert.deepEqual(s, { theme: 'light', terminalFontSize: 18, terminalFontFamily: 'Fira Code', notifications: 'needs_you', sound: false, useSubscription: false, advisor: 'sonnet', showCodeburnSuggestions: false, tools: null, customTools: [] });
+  assert.deepEqual(s, { theme: 'light', terminalFontSize: 18, terminalFontFamily: 'Fira Code', notifications: 'needs_you', sound: false, useSubscription: false, advisor: 'sonnet', showCodeburnSuggestions: false, sleepMinutes: 0, keepAwake: [], tools: null, customTools: [] });
 });
 
 test('wrong types and unknown enum values fall back to the default', () => {
@@ -53,6 +53,14 @@ test('a patch keeps the previous value where it is invalid or missing', () => {
   assert.deepEqual(validateSettings({ theme: 'nope' }, base), base);
   assert.equal(validateSettings({ sound: false }, base).theme, 'light');
   assert.equal(validateSettings({ sound: false }, base).sound, false);
+});
+
+test('sleep: off by default, only the offered times; keepAwake is a list of ids', () => {
+  assert.equal(validateSettings({ sleepMinutes: 30 }).sleepMinutes, 30);
+  assert.equal(validateSettings({ sleepMinutes: 1 }).sleepMinutes, 0);
+  assert.equal(validateSettings({ sleepMinutes: '10' }, { sleepMinutes: 60 }).sleepMinutes, 60);
+  assert.deepEqual(validateSettings({ keepAwake: ['a', 'a', 3, '', 'b'] }).keepAwake, ['a', 'b']);
+  assert.deepEqual(validateSettings({ theme: 'light' }, { keepAwake: ['a'] }).keepAwake, ['a']);
 });
 
 test('useSubscription: a boolean, on by default; a bad value keeps the previous one', () => {
