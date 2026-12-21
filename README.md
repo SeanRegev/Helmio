@@ -152,6 +152,7 @@ returns to the one you used last.
 | 🔵 | **Starting** | `claude` is launching. |
 | 🟣 | **Done** | The turn finished; the agent waits for your next message. |
 | ⚪ | **Stopped / Exited** | The process isn't running. Stopped agents can be resumed and keep their conversation (`claude --resume`). |
+| 💤 | **Sleeping** | Done for a while, so Helmio ended the process to free its memory. Type in it to go on. See [Sleep](#sleep). |
 
 ### Session roles
 
@@ -510,6 +511,7 @@ Press `Ctrl+,` (or use the ⋯ menu) for Settings. Changes apply at once.
 - **Show CodeBurn suggestions when the app opens** (on by default): see [CodeBurn suggestions](#codeburn-suggestions).
 - **Advisor for Main:** the model of Main's 🧠 Advisor subagent: Opus (the default), Sonnet, or Off. It applies to sessions started from now on.
 - **Updates:** the daily update check (on or off) and **Check for updates** (see [Updates](#updates)).
+- **Put idle agents to sleep** (off by default): after 10, 30 or 60 minutes. See [Sleep](#sleep).
 - **Quit and stop all agents** ends the background service and every agent. Closing the window does not.
 
 ![Settings in the light theme: appearance, terminal font, notifications and the Quit and stop all agents button](docs/images/settings-light.png)
@@ -560,6 +562,19 @@ Plain `Ctrl+B`, `Ctrl+L` and `Ctrl+I` belong to the terminal and Claude Code, so
 In the Inbox, `J` `K` `A` `S` `D` `R` and `Enter` answer prompts (see above). Point at a page or layout button to see its key.
 
 All other keys go straight to Claude Code.
+
+### Sleep
+
+Every open Claude or Codex uses memory even when it is done. With **Put idle agents to sleep** on in Settings, an agent that
+has been **Done** for the time you choose is ended and shown as **Sleeping**. Type in its terminal, send it a message or press
+**Wake**: it starts again with the same conversation, and what you typed is sent as soon as it is ready.
+
+- It stays awake while it needs you, works, has subagents, background commands or scheduled jobs, has unsent text, is part of a
+  running task or review, waits for an agent it started, or uses Remote Control (`/rc`). If Helmio cannot tell, it stays awake.
+- Codex also needs Helmio's hooks to be trusted, and stays awake while a command it started still runs.
+- Other terminal programs never sleep.
+- What you changed only for the session, such as `/model`, can go back to the agent's own settings when it wakes.
+- To leave one agent out, right-click it and choose **Keep awake**.
 
 ### Closing, stopping, uninstalling
 

@@ -59,6 +59,6 @@ test('plugin dashboard docs: the object example is read as a web dashboard that 
 });
 
 test('changelog has the 0.9.0, 0.8.0, 0.7.0, 0.6.0 and 0.5.0 sections, newest first', () => {
-  const heads = [...changelog.matchAll(/^## (\S+)/gm)].map((m) => m[1]);
+  const heads = [...changelog.matchAll(/^## (\S+)/gm)].map((m) => m[1]).filter((v) => v !== 'Unreleased');
   assert.deepEqual(heads.slice(0, 5), ['0.9.0', '0.8.0', '0.7.0', '0.6.0', '0.5.0']);
 });

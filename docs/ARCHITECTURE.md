@@ -29,6 +29,7 @@ Every agent is a real `claude` process in a real terminal; Helmio never re-imple
 | Orchestration | `packages/core/src/orchestrate` (`tasks.js` queue and done rule, `router.js` difficulty routing, `worktree.js` git worktrees, `review.js` review gate) | Orchestration (milestone 5, 0.5) |
 | Loadout | `packages/core/src/loadout.js` (per-space MCP servers, `mcp.json`) | Core (milestone 5, 0.5) |
 | Agents that start agents | `packages/core/src/delegate.js` (the `helmio` MCP server) | Core |
+| Sleep | `packages/core/src/sleep.js`, `procs.js` (idle agents give their memory back) | Core |
 | Main's subagents | `packages/core/src/crew.js` (the `--agents` JSON) | Core |
 | Updates | `packages/app/src/main/updates.js` (update notice), `renderer/components/update-banner.js` (core version banner) | Shell (milestone 5, 0.5) |
 | Insight | `packages/core/src/insight` (usage, loadout, timeline) | Insight (milestone 3) |
@@ -250,6 +251,23 @@ queue both use it. `orchestrate/tool-state.js` says whether each tool can start:
 - **Main is told** to hand out separate parts through the MCP server's `instructions`, only when Codex is marked and a level can go to it.
 
 None of these fields are in the typedefs of `packages/shared/protocol.js` yet.
+
+## Sleep and memory
+
+`sleep.js` ends the process of an agent that has been idle for `sleepMinutes` (ui-settings.json, 0 = off) and wakes it with
+`--resume` / `codex resume` on input.
+
+- **No new state.** A sleeping agent is `stopped` with `detail: 'Sleeping'`; the renderer's `isSleeping()` reads that. It
+  survives a core restart like any stopped agent.
+- **`blocker()` names the reason an agent may not sleep**, and "cannot tell" is one. Claude's Stop hook lists background tasks
+  and scheduled jobs; a Stop without that list keeps it awake. Codex does not say, so `procs.js` lists the processes below it:
+  one that started after the first prompt keeps it awake. Keys since the last sent prompt count as unsent text.
+- **Waking:** the input is kept until the agent is idle, then sent prompt by prompt. Focus, mouse and xterm's answers to
+  replayed questions do not wake it. If the conversation file is gone it is not started, because a launch without it would send
+  the first prompt again.
+- **Hidden tabs:** the renderer keeps the terminals on screen and the last two used (`terminalsToClose`); a closed one is
+  attached again when shown, from the core's replay buffer (256K characters).
+- **The core's heap** is kept small with V8 flags (`CORE_FLAGS` in core-launcher.js).
 
 ## Loadout and the Code index (0.5)
 
