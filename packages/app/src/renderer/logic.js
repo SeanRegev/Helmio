@@ -31,6 +31,16 @@ export function stateLabel(state) {
   return STATE_LABELS[/** @type {keyof typeof STATE_LABELS} */ (state)] || 'Unknown';
 }
 
+/** A stopped agent that Helmio put to sleep; the detail is the core's mark (SLEEPING in core/sleep.js). @param {any} status */
+export function isSleeping(status) {
+  return Boolean(status && status.state === 'stopped' && status.detail === 'Sleeping');
+}
+
+/** The state in words, with sleep told apart from stopped. @param {{state: string, detail?: string}|undefined} status */
+export function statusLabel(status) {
+  return isSleeping(status) ? 'Sleeping' : stateLabel(status ? status.state : 'stopped');
+}
+
 /** @param {string} state */
 export function stateColor(state) {
   return STATE_COLORS[/** @type {keyof typeof STATE_COLORS} */ (state)] || STATE_COLORS.stopped;
@@ -177,7 +187,7 @@ export function describeActivity(status) {
       return 'Thinking…';
     case 'starting': return 'Starting…';
     case 'idle': return status.lastPrompt ? `Done · ${status.lastPrompt}` : 'Ready for a prompt';
-    case 'stopped': return 'Stopped · resume to continue';
+    case 'stopped': return isSleeping(status) ? 'Sleeping · type to wake it' : 'Stopped · resume to continue';
     case 'exited': return /^Could not start /.test(status.detail || '') ? String(status.detail) : 'Exited';
     default: return status.state;
   }
@@ -432,6 +442,20 @@ export const BOARD_COLUMNS = Object.freeze([
   Object.freeze({ id: 'stopped', label: 'Stopped', states: Object.freeze(['stopped', 'exited']) }),
 ]);
 
+/** Terminals kept ready besides the ones on screen, so going back and forth between two tabs stays instant. */
+export const PARKED_MAX = 2;
+
+/**
+ * The terminals to close: not on screen, and not among the last few used. Each costs about 10 MB, and the core
+ * replays the text when the tab is opened again.
+ * @param {string[]} open every live terminal @param {Set<string>} shown @param {string[]} recent last used first
+ * @returns {string[]}
+ */
+export function terminalsToClose(open, shown, recent) {
+  const rank = (/** @type {string} */ id) => { const i = recent.indexOf(id); return i < 0 ? recent.length : i; };
+  return open.filter((id) => !shown.has(id)).sort((a, b) => rank(a) - rank(b)).slice(PARKED_MAX);
+}
+
 /** Which board column a state belongs to. @param {string} state */
 export function boardColumnOf(state) {
   const c = BOARD_COLUMNS.find((x) => x.states.includes(state));
@@ -448,7 +472,7 @@ export function boardColumns(entries) {
   /** @type {Record<string, T[]>} */
   const out = {};
   for (const c of BOARD_COLUMNS) out[c.id] = [];
-  for (const e of sortAgents(/** @type {any[]} */ (entries))) out[boardColumnOf(e.status ? e.status.state : 'stopped')].push(e);
+  for (const e of sortAgents(/** @type {any[]} */ (entries))) out[isSleeping(e.status) ? 'done' : boardColumnOf(e.status ? e.status.state : 'stopped')].push(e); // asleep: its work is done
   return out;
 }
 

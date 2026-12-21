@@ -11,7 +11,7 @@
  * layoutPanes() moves the element of every pane agent back. The grid also lets go of everything on hide().
  */
 import { h, mount, icon } from '../dom.js';
-import { gridOrder, describeActivity, cardTime, stateLabel, tailLines } from '../logic.js';
+import { gridOrder, describeActivity, cardTime, statusLabel, isSleeping, tailLines } from '../logic.js';
 import { gaugeData } from '../components/usage.js';
 import { hasContext, providerBadge } from '../providers.js';
 import { roleBadge, roleIcon, roleOf } from '../roles.js';
@@ -217,10 +217,10 @@ export function createGridView(ctx) {
       mount(t.approvalSlot, b);
     }
     const running = isRunning(e);
-    t.runBtn.textContent = running ? 'Stop' : 'Resume';
+    t.runBtn.textContent = running ? 'Stop' : isSleeping(e.status) ? 'Wake' : 'Resume';
     t.runBtn.className = `btn small tile-run ${running ? 'ghost' : 'primary'}`;
     t.runBtn.title = running ? 'Stop the Claude process (the chat is kept)' : 'Resume this session';
-    t.footState.textContent = stateLabel(st);
+    t.footState.textContent = statusLabel(e.status);
     fillTileTask(t, e);
     const g = gaugeData(e.status && e.status.usage);
     t.gaugeFill.style.width = `${g.pct}%`;
