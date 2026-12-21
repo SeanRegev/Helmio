@@ -164,8 +164,9 @@ class Delegate {
       const modes = own ? own.map(n => [n, 'approve']) : [['create_agent', ask ? 'prompt' : 'approve'], ...QUIET_TOOLS.map((n) => [n, 'approve'])];
       // Codex merges MCP tables. Core.agentEnv isolates its user config, and
       // empty root markers keep it from loading the parent space's config.
+      // code_mode_host stays on: Codex calls MCP tools through it, so without it save_plan cannot be reached.
       const limits = own ? ['--disable', 'shell_tool', '--disable', 'apps', '--disable', 'plugins', '--disable', 'multi_agent',
-        '--disable', 'unified_exec', '--disable', 'code_mode_host', '--disable', 'browser_use', '--disable', 'browser_use_external', '--disable', 'in_app_browser', '--disable', 'computer_use', '--disable', 'image_generation',
+        '--disable', 'unified_exec', '--disable', 'browser_use', '--disable', 'browser_use_external', '--disable', 'in_app_browser', '--disable', 'computer_use', '--disable', 'image_generation',
         '-c', 'web_search="disabled"', '-c', 'project_root_markers=[]'] : [];
       return done([...limits, '-c', `mcp_servers.${SERVER}={url=${JSON.stringify(url)},env_http_headers={x-cc-token="CC_TOKEN"},tool_timeout_sec=${TIMEOUT_S.codex},`
         + (own ? `enabled_tools=${JSON.stringify(own)},` : '')
