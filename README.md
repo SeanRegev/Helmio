@@ -236,8 +236,8 @@ Glob and the Helmio tools for its role. Codex runs without its own screen (`code
 adds tools that can start or message other Codex sessions, and no setting removes them. Its card opens a read-only log of
 what it does; a Codex lead takes your messages there instead (type a line, press Enter). Codex starts read-only with shell
 commands, web search, browser, computer control, apps, plugins and subagents turned off. It has a separate Codex home so it
-does not load your usual MCP servers. You may need to sign in there once (`codex login` with `CODEX_HOME` set to
-`research-codex` in Helmio's folder). Keep this home free of extra servers. Codex has no equivalent of Claude's strict
+does not load your usual MCP servers. You may need to sign in there once: the research pauses and shows the command to run
+(`codex login` with `CODEX_HOME` set to `research-codex` in Helmio's folder). Keep this home free of extra servers. Codex has no equivalent of Claude's strict
 tool list. Other built-in tools and settings managed by your organization may still apply. Codex outside research
 keeps its normal screen.
 
@@ -245,6 +245,8 @@ Every paper search is checked before it leaves your computer: at most 200 charac
 spaces and `- ' . , : ( ) /` only. A search that looks like a file path, a key or token, an email address, encoded data
 or a long number is refused, and the agent is told why. A job that fails or that you stop counts as a failed try:
 it is tried again one level higher (the table shows the planned level beside it), at most three times.
+If Claude or Codex cannot run at all (not signed in, a usage limit, no connection), the research pauses, says why, and
+loses no try. Agents close when their job is over; the lead stays open.
 
 Choose 10, 20 or 40 weekly points per tool. Other agents on those accounts count too.
 At the limit, new jobs wait while work already underway can finish. With missing weekly limits the fallback

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Research.** A switch beside the logo (`Ctrl+Shift+R`) turns a space into a research desk: shape a question with a lead agent,
+  approve a plan, and Claude and Codex find and read the papers. Helmio fetches each paper itself and checks every quote against
+  its own copy. Agents close when their job is over, and the research pauses if Claude or Codex cannot run.
+
 ## 0.9.1
 
 - **Helmio for Mac.** Disk images for Apple silicon and Intel, macOS 11 or newer. Helmio finds `claude` and `codex` the way your

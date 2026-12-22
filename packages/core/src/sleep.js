@@ -212,6 +212,7 @@ class Sleep {
     const term = core.terms.get(id);
     if (!a || !s || !r || !term || !term.running) return 'not running';
     if (a.provider === 'custom') return 'its conversation cannot be resumed';
+    if (a.research && a.provider === 'codex') return 'it has no process between its turns'; // codex-exec.js
     if (s.state !== 'idle') return 'not done';
     if (s.subagents && s.subagents.running > 0) return 'its subagents work';
     if (this.waking.has(id) || core.restartPending.has(id)) return 'it is starting';

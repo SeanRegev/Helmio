@@ -119,6 +119,62 @@ test('an agent that stops without finish_job is a failed attempt',t=>{
  tick();
  assert.equal(j.attempts,2);
 });
+test('a tool that cannot run pauses the research: no try is lost, nothing is learned, and the user reads what to do',t=>{
+ for(const how of ['exit','stop']){
+   const {p,j,tick,r,core,call}=begin(t,[job(),job('b')],{claude:{ok:false},codex:{ok:true}});
+   const error='Not signed in. Run codex login.';
+   for(const x of p.plan.jobs){
+     if(how==='stop')r.onHook(x.agentId,'Stop',{error});
+     else Object.assign(core.status.get(x.agentId),{state:'exited',detail:error});
+   }
+   tick();
+   assert.equal(p.state,'paused');
+   assert.match(p.pausedWhy,/own sign-in.*CODEX_HOME.*research-codex.*codex login.*Continue/);
+   assert.deepEqual(p.plan.jobs.map(x=>[x.state,x.attempts,x.level]),[['waiting',0,2],['waiting',0,2]]);
+   assert.equal(p.spent.jobs,0);
+   assert.equal(r.stats.size,0);
+   call('continue',{id:p.id});tick();
+   assert.deepEqual([j.state,j.attempts],['running',1]);
+ }
+});
+test('a checker that cannot run is started again after Continue; the work it checks is kept',t=>{
+ const {p,j,r,finish,call,tick,core}=begin(t,[job('a',[],3)]);
+ finish();
+ r.onHook(j.checkerId,'Stop',{error:'Usage limit reached'});
+ assert.match(p.pausedWhy,/could not run: Usage limit reached/);
+ assert.deepEqual([j.state,j.checkerId,j.attempts],['checking','',1]);
+ call('continue',{id:p.id});tick();
+ assert.ok(j.checkerId);
+ assert.equal(core.research.findings(p)[0].id,'f');
+});
+test('a planner that cannot run says why',t=>{
+ const {p,r}=begin(t,null);
+ r.onHook(p.plannerId,'Stop',{error:'stream disconnected'});
+ assert.equal(p.state,'question');
+ assert.match(p.pausedWhy,/could not run: stream disconnected\. Approve the question/);
+});
+test('an agent is closed once its work is over; the lead and working agents stay',t=>{
+ const {p,j,tick,finish,core}=begin(t,[job('a',[],3)]);
+ const stopped=[],stop=core.agentsStop.bind(core);
+ core.isRunning=id=>!stopped.includes(id);
+ core.agentsStop=x=>{stopped.push(x.id);return stop(x);};
+ const planner=[...core.agents.values()].find(a=>a.research.part==='planner').id;
+ core.status.get(p.leadId).state='idle';
+ core.status.get(planner).state='working';
+ core.status.get(j.agentId).state='idle';
+ tick();
+ assert.deepEqual(stopped,[],'the planner still talks, the job is not over');
+ core.status.get(planner).state='idle';
+ finish(); // the check starts
+ core.status.get(j.checkerId).state='idle';
+ tick();
+ assert.deepEqual(stopped.sort(),[planner,j.agentId].sort());
+ core.research.runner.resolve(p,j,true);tick();
+ assert.ok(stopped.includes(j.checkerId)&&!stopped.includes(p.leadId));
+ // The user opened it again to read or ask: it is not closed a second time.
+ stopped.length=0;core.status.get(planner).state='idle';tick();
+ assert.deepEqual(stopped,[]);
+});
 test('"partly" makes a finding disputed and keeps the note',async t=>{
  const {finish,check,p,core}=begin(t,[job('a',[],3)]);
  finish();await check('partly');

@@ -47,6 +47,7 @@ test('execEvents: JSON lines become the hook events Helmio already reads', () =>
   const failed = { last: '', error: '' };
   assert.equal(execEvents({ type: 'turn.failed', error: { message: 'boom' } }, failed)[0].event, 'Stop');
   assert.equal(failed.error, 'boom');
+  assert.equal(execEvents({ type: 'turn.failed', error: { message: 'boom' } }, failed)[0].payload.error, 'boom', 'the runner tells it from a finished turn');
   assert.deepEqual(execEvents({ type: 'item.started', item: { id: 'r', type: 'reasoning' } }, turn), []);
   assert.deepEqual(execEvents({ type: 'something.new' }, turn), []);
   assert.deepEqual(execEvents(null, turn), []);
@@ -215,6 +216,21 @@ test('core: stopping a research Codex job ends its process and shows stopped', a
   await waitFor(() => core.status.get(a.id)?.state === 'working', { what: 'working', timeout: 15000 });
   core.agentsStop({ id: a.id });
   await waitFor(() => !core.isRunning(a.id) && core.status.get(a.id)?.state === 'stopped', { what: 'stopped', timeout: 15000 });
+});
+
+test('core: a research Codex lead never sleeps: between turns it has no process to end', async (t) => {
+  const { core, home, create } = fixture(t);
+  const { claudeCmd } = require('./helpers');
+  core.env.CC_CODEX = claudeCmd(FAKE);
+  core.coreUrl = 'http://127.0.0.1:1';
+  const p = create();
+  const a = core.agentsCreate({ spaceId: p.spaceId, provider: 'codex', role: { id: 'worker' }, name: 'Lead', prompt: 'hello', mode: 'plan' },
+    { research: { projectId: p.id, part: 'lead' } });
+  Core.prototype.launch.call(core, a, { resume: false });
+  await waitFor(() => core.status.get(a.id)?.state === 'idle' && !core.terms.get(a.id).child, { what: 'the turn to end', timeout: 15000 });
+  core.rt.get(a.id).transcriptPath = path.join(home, 'codex-exec-args.log'); // any file: its record is on disk
+  assert.equal(core.terms.get(a.id).pid, 0);
+  assert.match(core.sleep.blocker(a.id), /no process/);
 });
 
 test('core: Codex outside research still starts in screen mode', (t) => {

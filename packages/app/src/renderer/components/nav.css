@@ -1,7 +1,7 @@
 /* The page row (sidebar) and the layout buttons (top bar). Colours: tokens only. */
-.page-nav { flex: none; display: flex; flex-wrap: wrap; gap: 1px; padding: 4px 8px 6px; }
+.page-nav { flex: none; display: flex; gap: 1px; padding: 4px 8px 6px; }
 .page-btn {
-  position: relative; flex: 1 0 auto; min-width: 0; height: 42px; padding: 0 4px; border-radius: var(--radius-sm);
+  position: relative; flex: 1 1 auto; min-width: 0; height: 42px; padding: 0 4px; border-radius: var(--radius-sm);
   display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted);
 }
 .page-btn:hover { background: var(--tint-1); color: var(--text); }

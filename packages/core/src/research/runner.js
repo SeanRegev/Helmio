@@ -11,6 +11,8 @@ const skills={find:['find-papers'],read:['worth-reading'],trust:['can-i-trust-it
   gaps:['why-they-disagree','where-is-the-opening'],directions:['where-is-the-opening']};
 const complete=j=>['done','unresolved'].includes(j.state);
 const providers=['claude','codex'];
+/** An error that means the tool must sign in first. */
+const SIGN_IN=/\b401\b|unauthori[sz]ed|not (?:logged|signed) in|log ?in|sign ?in|api key/i;
 
 /** Research attempts run independently of the window and the lead's terminal. */
 class Runner {
@@ -19,6 +21,8 @@ class Runner {
     this.core=db.core;
     this.file=path.join(this.core.home,'research-results.jsonl');
     this.stats=new Map();
+    /** Agents that were closed after their work: once each, so one the user opens again stays open. */
+    this.closed=new Set();
     if(fs.existsSync(this.file)){
       for(const line of fs.readFileSync(this.file,'utf8').split('\n')){
         if(line)try{this.learn(JSON.parse(line));}catch{/* torn last record */}
@@ -69,7 +73,52 @@ class Runner {
     this.timer.unref();
   }
   shutdown(){clearInterval(this.timer);}
+  /** An agent whose job is over gives its memory back. The lead stays: the user talks to it. */
+  closeFinished(){
+    const busy=new Set();
+    for(const p of this.db.all()){
+      if(p.state==='planning')busy.add(p.plannerId);
+      for(const j of p.plan?.jobs||[]){
+        if(j.state==='running')busy.add(j.agentId);
+        if(j.state==='checking')busy.add(j.checkerId);
+      }
+    }
+    for(const [id,a] of this.core.agents){
+      if(!a.research||a.research.part==='lead'||busy.has(id)||this.closed.has(id))continue;
+      if(this.core.status.get(id)?.state!=='idle'||!this.core.isRunning(id))continue;
+      this.closed.add(id);
+      this.core.agentsStop({id});
+    }
+  }
+  /** Why a tool that could not run at all did not, in words the user can act on. */
+  whyNot(id,error){
+    const codex=this.core.agents.get(id)?.provider==='codex';
+    const text=String(error).replace(/\s+/g,' ').trim().slice(0,200).replace(/\.$/,'');
+    if(!codex||!SIGN_IN.test(text))return (codex?'Codex':'Claude')+' could not run: '+text+'.';
+    const home=path.join(this.core.home,'research-codex');
+    const command=process.platform==='win32'?`$env:CODEX_HOME="${home}"; codex login`:`CODEX_HOME="${home}" codex login`;
+    return 'Codex has its own sign-in for research. In a terminal, run: '+command+' (it said: '+text+').';
+  }
+  /** The tool could not run (not signed in, a limit, no connection): not a failed try. Give the job back and wait for the user. */
+  couldNotRun(p,j,id,error){
+    const why=this.whyNot(id,error);
+    if(j.state==='checking')j.checkerId='';
+    else{
+      this.reject(p,j,true);
+      Object.assign(j,{state:'waiting',agentId:'',attempts:j.attempts-1});
+      p.spent.jobs=Math.max(0,p.spent.jobs-1);
+    }
+    p.state='paused';
+    p.pausedWhy=why+' Then press Continue.';
+    this.db.save(p);
+  }
+  /** What ended this agent, when it was an error and not the user. */
+  errorOf(id){
+    const s=this.core.status.get(id);
+    return s?.state==='exited'&&s.detail||'';
+  }
   tick(){
+    try{this.closeFinished();}catch{/* try again at the next tick */}
     for(const p of this.db.all()){
       try{notify(this.db,p);}catch{/* terminal has gone away */}
       if(!['planning','running','paused'].includes(p.state))continue;
@@ -125,7 +174,7 @@ class Runner {
     const room=()=>this.active(p.spaceId)+busy<maxAgents(space);
     if(p.state==='planning'){
       if(p.plannerId&&['exited','stopped'].includes(this.core.status.get(p.plannerId)?.state)){
-        this.onAgentRemoved(p.plannerId);
+        this.onAgentRemoved(p.plannerId,this.errorOf(p.plannerId));
         return;
       }
       if(p.plannerId||!room())return;
@@ -148,7 +197,9 @@ class Runner {
       const checking=j.state==='checking';
       if((checking&&j.checkerId)||j.state==='running'){
         const id=checking?j.checkerId:j.agentId;
-        if(['exited','stopped'].includes(this.core.status.get(id)?.state)||!this.core.agents.has(id))this.resolve(p,j,false);
+        const error=this.errorOf(id);
+        if(error)this.couldNotRun(p,j,id,error);
+        else if(['exited','stopped'].includes(this.core.status.get(id)?.state)||!this.core.agents.has(id))this.resolve(p,j,false);
         continue;
       }
       if(!checking&&(p.state!=='running'||j.state!=='waiting'||!j.after.every(id=>jobs.some(x=>x.id===id&&complete(x)))))continue;
@@ -238,19 +289,21 @@ class Runner {
   }
   onHook(id,event,payload){
     if(event==='UserPromptSubmit')steer(this.db,id,payload);
-    if(!payload?.agent_id&&event==='Stop')this.onAgentRemoved(id);
+    if(!payload?.agent_id&&event==='Stop')this.onAgentRemoved(id,payload?.error);
   }
-  onAgentRemoved(id){
+  /** The agent's work ended. @param {string} id @param {string} [error] why its tool could not run */
+  onAgentRemoved(id,error=''){
     for(const p of this.db.all()){
       if(p.plannerId===id&&p.state==='planning'){
         p.plannerId='';
         p.state='question';
         p.question.approvedAt=0;
-        p.pausedWhy='Planner stopped without saving a plan. Approve the question to try again.';
+        p.pausedWhy=(error?this.whyNot(id,error):'Planner stopped without saving a plan.')+' Approve the question to try again.';
         this.db.save(p);
       }
       const j=p.plan?.jobs.find(x=>x.state==='running'&&x.agentId===id||x.state==='checking'&&x.checkerId===id);
-      if(j)this.resolve(p,j,false);
+      if(j&&error)this.couldNotRun(p,j,id,error);
+      else if(j)this.resolve(p,j,false);
     }
   }
 }

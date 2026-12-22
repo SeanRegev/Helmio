@@ -96,7 +96,7 @@ function execEvents(ev, turn, prompt = '') {
     case 'turn.completed': return [{ event: 'Stop', payload: { last_assistant_message: turn.last } }];
     case 'turn.failed':
       turn.error = str(ev.error && ev.error.message) || 'The turn failed.';
-      return [{ event: 'Stop', payload: { last_assistant_message: turn.last } }];
+      return [{ event: 'Stop', payload: { last_assistant_message: turn.last, error: turn.error } }];
     case 'error': turn.error = str(ev.message) || 'Codex reported an error.'; return [];
     default: return [];
   }
