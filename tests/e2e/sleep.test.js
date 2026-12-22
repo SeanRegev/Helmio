@@ -50,7 +50,7 @@ test('hidden tabs give their terminals back; an idle agent sleeps and wakes when
   await h.waitUntil(async () => (await row(first)).status.state === 'idle', 'the agent to be done');
   await postHook({ info: core.info }, first, 'Stop', { session_id: agents[0].sessionId, background_tasks: [], session_crons: [] });
   await app.waitFor(`/Sleeping/.test(document.querySelector('.pane .state-chip').textContent)`, 10000);
-  assert.equal((await row(first)).running, false);
+  await h.waitUntil(async () => !(await row(first)).running, 'its process to end'); // it says Sleeping right away; Windows ends the process a moment later
   assert.match(String(await app.evaluate(`document.querySelector('.agent-card[data-agent="${first}"]').textContent`)), /Sleeping · type to wake it/);
   assert.match(String(await app.evaluate(`[...document.querySelectorAll('.pane button')].map((b) => b.textContent).join('|')`)), /Wake/);
 
