@@ -1,4 +1,4 @@
-# Publishes a GitHub Release with the Windows installer.
+# Publishes a GitHub Release with the Windows installer and the Mac disk images.
 #   - push a version tag:  npm run release -- patch && git push origin main --follow-tags
 #   - or run it by hand (Actions → Release → Run workflow, on main): releases package.json's
 #     version and creates its tag vX.Y.Z on the commit it built.
@@ -23,8 +23,48 @@ env:
   npm_config_loglevel: warn
 
 jobs:
+  build-mac:
+    name: Build the Mac disk images
+    # Same runner as CI. The Windows job publishes them, so a release always has both or does not happen.
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Unit + core tests
+        run: npm test
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+
+      - name: Build disk images (Apple silicon + Intel)
+        run: npm run dist:mac
+
+      - name: Check packaged apps
+        run: |
+          node scripts/check-package.js dist/mac-arm64/Helmio.app/Contents
+          node scripts/check-package.js dist/mac/Helmio.app/Contents --arch=x64
+
+      - name: Hand the disk images to the publishing job
+        uses: actions/upload-artifact@v4
+        with:
+          name: Helmio-mac
+          path: dist/*.dmg
+          if-no-files-found: error
+
   release-windows:
-    name: Build and publish the Windows installer
+    name: Build the Windows installer and publish the release
+    needs: build-mac
     # Same runner as CI (see ci.yml for why it is pinned).
     runs-on: windows-2022
     timeout-minutes: 45
@@ -76,9 +116,15 @@ jobs:
       - name: Check packaged app
         run: node scripts/check-package.js dist/win-unpacked
 
+      - name: Get the Mac disk images
+        uses: actions/download-artifact@v4
+        with:
+          name: Helmio-mac
+          path: dist
+
       - name: Checksums
         working-directory: dist
-        run: sha256sum *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: sha256sum *.exe *.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - name: Publish the GitHub Release
         env:
@@ -89,7 +135,7 @@ jobs:
           prerelease=""
           if [[ "$TAG" == *-* ]]; then prerelease="--prerelease"; fi
           # --target: when run by hand the tag doesn't exist yet; gh creates it on this commit.
-          gh release create "$TAG" dist/*.exe dist/SHA256SUMS.txt --target "$GITHUB_SHA" \
+          gh release create "$TAG" dist/*.exe dist/*.dmg dist/SHA256SUMS.txt --target "$GITHUB_SHA" \
             --title "Helmio ${TAG#v}" \
             --notes-file release-notes.md --generate-notes $prerelease
 

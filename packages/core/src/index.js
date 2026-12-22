@@ -16,6 +16,7 @@ const { homeDir } = require('../../shared/protocol');
 const { Core } = require('./core');
 const { createServer } = require('./server');
 const { writeFileAtomic, readJson } = require('./store');
+const { prepareMacEnv } = require('./mac-path');
 
 const VERSION = (() => {
   // In the installed app this file is in app.asar.unpacked/, while package.json is inside app.asar.
@@ -109,6 +110,7 @@ async function main() {
   const lockFile = path.join(home, 'core.lock');
   const infoFile = path.join(home, 'core.json');
   const token = crypto.randomBytes(24).toString('hex');
+  prepareMacEnv(process.env);
   const core = new Core({ home, version: VERSION });
   const srv = createServer(core, { token, log });
   const port = await srv.listen(0);

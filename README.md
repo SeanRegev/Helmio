@@ -12,7 +12,7 @@
 Run several Claude Code and Codex agents across your projects, see at a glance which one needs you,
 and jump straight to it. Every agent is the real `claude` or `codex` in a real terminal.
 
-[**Download for Windows**](https://github.com/SeanRegev/Helmio/releases/latest) ·
+[**Download for Windows or Mac**](https://github.com/SeanRegev/Helmio/releases/latest) ·
 [Install](#install) · [Using it](#using-it) · [How it works](#how-it-works) · [Development](#development) · [Releases](#releasing)
 
 </div>
@@ -59,7 +59,9 @@ with scripted answers.</sub>
 
 ## Install
 
-**Windows 10 or 11 (64-bit).** macOS and Linux builds come later; you can already run it from source there ([Development](#development)).
+Helmio runs on **Windows 10 or 11 (64-bit)** and **macOS 11 or newer**. On Linux you can run it from source ([Development](#development)).
+
+### Windows
 
 1. **Install Claude Code on Windows itself** and sign in. In PowerShell, `claude --version` must print a version.
    A Claude Code that only lives inside WSL is not visible to Windows apps. See the
@@ -69,8 +71,21 @@ with scripted answers.</sub>
 3. **Run it.** The app is not code-signed yet, so Windows SmartScreen says *"Windows protected your PC"*.
    Click **More info**, then **Run anyway**. The installer lets you pick the folder and adds Start-menu and desktop shortcuts.
 
+### Mac
+
+1. **Install Claude Code** and sign in. In Terminal, `claude --version` must print a version.
+2. **Download** the disk image from the [latest release](https://github.com/SeanRegev/Helmio/releases/latest):
+   `Helmio-mac-arm64-<version>.dmg` for Apple silicon (M1 or newer), `Helmio-mac-x64-<version>.dmg` for an Intel Mac.
+3. **Open it and drag Helmio to Applications.**
+4. **Open Helmio.** Apple has not notarized the app yet, so macOS blocks the first start. Open
+   **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. (On macOS 14 or older: right-click Helmio, then **Open**.)
+
+macOS may ask once whether Helmio may use a folder such as Documents or Desktop. That is for your agents, which work in your project folders.
+
+### Checksums
+
 Each release lists SHA-256 checksums in `SHA256SUMS.txt` if you want to verify the download
-(`Get-FileHash .\Helmio-Setup-<version>.exe` in PowerShell).
+(`Get-FileHash .\Helmio-Setup-<version>.exe` in PowerShell, `shasum -a 256 <file>` on a Mac).
 
 ## Using it
 
@@ -152,6 +167,7 @@ returns to the one you used last.
 | 🔵 | **Starting** | `claude` is launching. |
 | 🟣 | **Done** | The turn finished; the agent waits for your next message. |
 | ⚪ | **Stopped / Exited** | The process isn't running. Stopped agents can be resumed and keep their conversation (`claude --resume`). |
+| 💤 | **Sleeping** | Done for a while, so Helmio ended the process to free its memory. Type in it to go on. See [Sleep](#sleep). |
 
 ### Session roles
 
@@ -557,6 +573,7 @@ Press `Ctrl+,` (or use the ⋯ menu) for Settings. Changes apply at once.
 - **Show CodeBurn suggestions when the app opens** (on by default): see [CodeBurn suggestions](#codeburn-suggestions).
 - **Advisor for Main:** the model of Main's 🧠 Advisor subagent: Opus (the default), Sonnet, or Off. It applies to sessions started from now on.
 - **Updates:** the daily update check (on or off) and **Check for updates** (see [Updates](#updates)).
+- **Put idle agents to sleep** (off by default): after 10, 30 or 60 minutes. See [Sleep](#sleep).
 - **Quit and stop all agents** ends the background service and every agent. Closing the window does not.
 
 ![Settings in the light theme: appearance, terminal font, notifications and the Quit and stop all agents button](docs/images/settings-light.png)
@@ -576,7 +593,7 @@ The app does not download or install updates by itself yet. Each release is a fi
 
 ### Keyboard shortcuts
 
-On macOS use `Cmd` where it says `Ctrl`.
+On macOS use `Cmd` where it says `Ctrl`. Two stay `Ctrl` there: `Ctrl+Tab` switches tabs, and `Ctrl+C` in a terminal interrupts.
 
 | Keys | Does |
 |---|---|
@@ -609,25 +626,40 @@ In the Inbox, `J` `K` `A` `S` `D` `R` and `Enter` answer prompts (see above). Po
 
 All other keys go straight to Claude Code.
 
+### Sleep
+
+Every open Claude or Codex uses memory even when it is done. With **Put idle agents to sleep** on in Settings, an agent that
+has been **Done** for the time you choose is ended and shown as **Sleeping**. Type in its terminal, send it a message or press
+**Wake**: it starts again with the same conversation, and what you typed is sent as soon as it is ready.
+
+- It stays awake while it needs you, works, has subagents, background commands or scheduled jobs, has unsent text, is part of a
+  running task or review, waits for an agent it started, or uses Remote Control (`/rc`). If Helmio cannot tell, it stays awake.
+- Codex also needs Helmio's hooks to be trusted, and stays awake while a command it started still runs.
+- Other terminal programs never sleep.
+- What you changed only for the session, such as `/model`, can go back to the agent's own settings when it wakes.
+- To leave one agent out, right-click it and choose **Keep awake**.
+
 ### Closing, stopping, uninstalling
 
 - **Closing the window** leaves your agents running in the background core. Open Helmio again to get them back.
 - **Stop** (top right of a pane) ends that agent's `claude` process. Its record and conversation stay: open it and click **Resume** to continue.
 - **Quit and stop all agents** (Settings, or the ⋯ menu) stops the background service and every agent. Each agent keeps its conversation, so you can resume it later.
 - **The core** keeps running until you sign out, shut down or choose Quit and stop all agents. If you cannot reach it, end the *Helmio* background process in Task Manager.
-- **Uninstall** from *Settings → Apps*. Your spaces and agent list stay in `%USERPROFILE%\.cc-dashboard`; delete that folder to remove them too.
+- **On a Mac**, closing the window leaves Helmio in the Dock; `Cmd+Q` quits the app. Your agents keep running either way.
+- **Uninstall** from *Settings → Apps*. On a Mac, choose **Quit and stop all agents**, then move Helmio to the Trash. Your spaces and agent list stay in `%USERPROFILE%\.cc-dashboard` (`~/.cc-dashboard` on a Mac); delete that folder to remove them too.
   Claude Code's own conversations stay where Claude Code keeps them.
 
 ### Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| New agents end at **Exited** right away, with "claude not found" | Claude Code isn't installed on Windows, or isn't on `PATH`. Check `claude --version` in a new PowerShell window. |
+| New agents end at **Exited** right away, with "claude not found" | Claude Code isn't installed on Windows, or isn't on `PATH`. Check `claude --version` in a new PowerShell window. On a Mac, check it in a new Terminal window, then press **Check again** in Tools. |
 | An agent stays on **needs you** with *"Claude is showing a screen that needs you"* | Open it: Claude is on a setup screen (trust this folder, sign in, update). Answer it in the terminal. |
 | A Codex agent stays on **needs you** with *"Codex is waiting at a start screen"* | Open it and answer: sign in if it asks, trust the folder if it is yours, and trust the Helmio hooks. |
 | Tasks say **waiting for the usage limit** | The 5-hour limit is at 90% or more. They start again when the limit drops or resets. |
 | A banner says the background service is from another version | Click **Restart now**. Your agents stop and can be resumed. |
 | "Core offline" at the bottom of the sidebar | The app restarts the core by itself. If it stays offline, look at `%USERPROFILE%\.cc-dashboard\core.log`. |
+| macOS says it can't check Helmio for malicious software | **System Settings → Privacy & Security → Open Anyway** (the app is not notarized yet). |
 | SmartScreen blocks the installer | Click **More info → Run anyway** (the build is not signed yet). |
 
 ## FAQ
@@ -679,7 +711,7 @@ For plugin authors: [docs/PLUGIN-DASHBOARDS.md](docs/PLUGIN-DASHBOARDS.md) expla
 
 ## Development
 
-You need Node 22 and Git. On Windows the terminal library installs from prebuilt binaries, so no compiler is needed.
+You need Node 22 and Git. On Windows and macOS the terminal library installs from prebuilt binaries, so no compiler is needed.
 
 ```bash
 git clone https://github.com/SeanRegev/Helmio.git
@@ -693,6 +725,7 @@ npm run app          # start the app (it starts the core)
 | `npm test` | Unit and core tests. Uses a fake `claude` ([tests/fake-claude.js](tests/fake-claude.js)), never the real one |
 | `npm run test:e2e` | The real Electron app against the core (on Linux: `xvfb-run -a npm run test:e2e`) |
 | `npm run dist:win` | Build the Windows installer and portable exe into `dist/` |
+| `npm run dist:mac` | Build the Mac disk images into `dist/` (on a Mac) |
 | `node scripts/check-package.js` | Check a packaged app: files, a terminal inside it, hook delivery |
 | `npm run screenshots:readme` | Retake the README pictures with **real** Claude sessions (Haiku). Needs `claude` signed in; on Linux run it under `xvfb-run` |
 
@@ -713,11 +746,11 @@ git push origin main --follow-tags
 
 `npm run release` checks you're on a clean, up-to-date `main`, runs the tests, bumps the version and tags it (`npm run release -- patch --push` also pushes).
 No git at hand? **Actions → Release → Run workflow** on `main` releases the version in `package.json` and creates its tag.
-The tag starts the [Release workflow](.github/workflows/release.yml): it runs every test on Windows, builds the installer, checks the packaged app,
-and publishes a GitHub Release with the installer, the portable exe, checksums and the changelog. A version with a suffix (`-beta.1`) becomes a pre-release.
+The tag starts the [Release workflow](.github/workflows/release.yml): it runs every test on Windows and macOS, builds the installer and the disk images, checks the packaged apps,
+and publishes a GitHub Release with the installer, the portable exe, the Mac disk images, checksums and the changelog. A version with a suffix (`-beta.1`) becomes a pre-release.
 Details: [docs/RELEASE.md](docs/RELEASE.md).
 
-Every push also runs [CI](.github/workflows/ci.yml) on Windows and Linux, and keeps a test build of the installer as a workflow artifact for 30 days.
+Every push also runs [CI](.github/workflows/ci.yml) on Windows, macOS and Linux, and keeps test builds of the installer and the disk images as workflow artifacts for 30 days.
 
 ## Roadmap
 
@@ -728,6 +761,6 @@ Every push also runs [CI](.github/workflows/ci.yml) on Windows and Linux, and ke
 - **Done (0.4):** exact context use from the status line, the usage meter and Usage tables, subagent cards.
 - **Done (0.3):** subagents and the activity log, sessions started outside the app, Take over.
 - **Done (0.2):** session roles, the project grid, Allow / Always / Deny and the Inbox, the board, the library, dashboards, settings with light and dark themes.
-- **Next:** Claude and Codex agents that start each other and a difficulty table with both (0.9, in progress), estimates that learn from results, macOS and Linux builds.
+- **Next:** Claude and Codex agents that start each other and a difficulty table with both (0.9, in progress), estimates that learn from results, Linux builds.
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).

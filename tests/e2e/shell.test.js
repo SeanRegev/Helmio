@@ -135,7 +135,7 @@ test('a dialog opened in the same frame as a tab switch keeps the keyboard', asy
   const n = snap.tabs.indexOf(cur) + 1;
   assert.ok(n > 0);
   await app.evaluate(`(() => {
-    const key = (k, code) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, ctrlKey: true, bubbles: true, cancelable: true }));
+    const key = (k, code) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, ${process.platform === 'darwin' ? 'metaKey' : 'ctrlKey'}: true, bubbles: true, cancelable: true }));
     key('${n}', 'Digit${n}');
     key('k', 'KeyK');
   })()`);

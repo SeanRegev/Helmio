@@ -1,7 +1,7 @@
 // @ts-check
 /** Left sidebar: quick-switch button, spaces with counts, agents of the current space. */
 import { h, mount, icon, kbd } from '../dom.js';
-import { sortAgents, spaceCounts, describeActivity, cardTime, stateLabel, groupBySpace, answeredInMain } from '../logic.js';
+import { sortAgents, spaceCounts, describeActivity, cardTime, statusLabel, groupBySpace, answeredInMain } from '../logic.js';
 import { gitBadge, startedBy, taskTag } from '../components/task-badges.js';
 import { providerBadge } from '../providers.js';
 import { toolsButton } from '../components/tools.js';
@@ -74,13 +74,13 @@ export function renderSidebar(root, s, act, ctx) {
       class: `agent-card st-${st}${s.visible.has(id) ? ' visible' : ''}${s.openTabs.has(id) ? ' open' : ''}`,
       role: 'button', tabindex: '0',
       dataset: { agent: id, state: st },
-      title: `${e.agent.name} · ${stateLabel(st)}`,
+      title: `${e.agent.name} · ${statusLabel(e.status)}`,
       onclick: (/** @type {MouseEvent} */ ev) => { if (!(/** @type {HTMLElement} */ (ev.target)).closest('button')) act.openAgent(id); },
       onkeydown: (/** @type {KeyboardEvent} */ ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target === ev.currentTarget) { ev.preventDefault(); act.openAgent(id); } },
     },
     // line 1: the name gets all the room it needs
     h('span', { class: 'card-row' },
-      h('span', { class: `dot st-${st}`, 'aria-label': stateLabel(st) }),
+      h('span', { class: `dot st-${st}`, 'aria-label': statusLabel(e.status) }),
       h('span', { class: 'agent-name' }, e.agent.name),
       h('span', { class: 'card-time' }, cardTime(e.status))),
     // line 2: what it does, or that it needs you (what it asks for stands above the buttons)

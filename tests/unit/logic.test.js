@@ -183,6 +183,8 @@ test('shortcutFor: copy/paste with Ctrl+Shift, Cmd on macOS', async () => {
   assert.deepEqual(L.shortcutFor(kev('V', { ctrl: true, shift: true, code: 'KeyV' })), { action: 'paste' });
   assert.deepEqual(L.shortcutFor(kev('t', { meta: true }), 'darwin'), { action: 'newAgent' });
   assert.equal(L.shortcutFor(kev('t', { ctrl: true }), 'darwin'), null);
+  assert.deepEqual(L.shortcutFor(kev('Tab', { ctrl: true }), 'darwin'), { action: 'nextTab' }, 'Cmd+Tab is macOS\'s own');
+  assert.deepEqual(L.shortcutFor(kev('Tab', { ctrl: true, shift: true }), 'darwin'), { action: 'prevTab' });
   assert.equal(L.shortcutFor(kev('c', { ctrl: true }), 'darwin'), null);
 });
 
@@ -257,4 +259,24 @@ test('shiftEnterNewline: only plain Shift+Enter, not during IME composition', as
   assert.equal(L.shiftEnterNewline(ev('Enter', { meta: true, shift: true })), false);
   assert.equal(L.shiftEnterNewline(ev('Enter', { shift: true, composing: true })), false);
   assert.equal(L.shiftEnterNewline(ev('a', { shift: true })), false);
+});
+
+test('a sleeping agent: its own words, and it stays in the Done column', async () => {
+  const L = await load();
+  const zz = entry('zz', 'stopped', { status: { detail: 'Sleeping' } });
+  const off = entry('off', 'stopped');
+  assert.equal(L.statusLabel(zz.status), 'Sleeping');
+  assert.equal(L.statusLabel(off.status), 'Stopped');
+  assert.match(L.describeActivity(zz.status), /^Sleeping · type to wake it/);
+  const by = L.boardColumns([zz, off]);
+  assert.deepEqual(by.done.map((e) => e.agent.id), ['zz']);
+  assert.deepEqual(by.stopped.map((e) => e.agent.id), ['off']);
+  const { SLEEPING } = require('../../packages/core/src/sleep.js');
+  assert.ok(L.isSleeping({ state: 'stopped', detail: SLEEPING }), 'the same mark as the core');
+});
+
+test('terminalsToClose: what is on screen and the last two used stay', async () => {
+  const L = await load();
+  assert.deepEqual(L.terminalsToClose(['a', 'b', 'c', 'd', 'e'], new Set(['e']), ['e', 'c', 'a', 'b']), ['b', 'd']);
+  assert.deepEqual(L.terminalsToClose(['a', 'b', 'c'], new Set(['c']), ['c', 'b', 'a']), []);
 });

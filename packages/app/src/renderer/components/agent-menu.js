@@ -6,6 +6,8 @@
  */
 import { h } from '../dom.js';
 import { isMain } from '../roles.js';
+import { isSleeping } from '../logic.js';
+import { getCurrentSettings, save as saveSettings } from '../views/settings.js';
 
 /** @type {null | (() => void)} */
 let closeCurrent = null;
@@ -58,8 +60,17 @@ export function openAgentMenu(ctx, id, x, y) {
     onclick: () => { run(); },
   }, h('span', { class: 'ctx-label' }, label), o.hint ? h('span', { class: 'ctx-hint' }, o.hint) : null);
 
+  // Only while "Put idle agents to sleep" is on; a custom program never sleeps.
+  const canSleep = getCurrentSettings().sleepMinutes > 0 && entry.agent.provider !== 'custom';
+  const awake = getCurrentSettings().keepAwake.includes(id);
+  const keepAwake = () => {
+    close();
+    const list = getCurrentSettings().keepAwake.filter((/** @type {string} */ x) => x !== id);
+    saveSettings(ctx, { keepAwake: awake ? list : [...list, id] });
+  };
+
   const showMain = () => {
-    menu.replaceChildren(
+    menu.replaceChildren(...[
       h('div', { class: 'ctx-title' }, entry.agent.name),
       item('open', 'Open', () => { close(); ctx.openAgent(id); }),
       item('activity', 'Activity', () => { close(); ctx.openActivity(id); }, { hint: `${ctx.mod}+Shift+Y` }),
@@ -68,10 +79,11 @@ export function openAgentMenu(ctx, id, x, y) {
       h('div', { class: 'ctx-sep' }),
       running
         ? item('stop', 'Stop', () => { close(); ctx.rpc('agents.stop', { id }); })
-        : item('resume', 'Resume', () => { close(); ctx.rpc('agents.resume', { id }); }),
+        : item('resume', isSleeping(entry.status) ? 'Wake' : 'Resume', () => { close(); ctx.rpc('agents.resume', { id }); }),
       item('restart', 'Restart', () => { close(); ctx.rpc('agents.restart', { id }); }, { hint: 'picks up new plugins' }),
+      canSleep ? item('keep-awake', awake ? 'Let it sleep when idle' : 'Keep awake', keepAwake) : null,
       h('div', { class: 'ctx-sep' }),
-      item('remove', 'Remove…', showConfirm, { danger: true }));
+      item('remove', 'Remove…', showConfirm, { danger: true })].filter((x) => x !== null));
     focusFirst();
   };
   const showConfirm = () => {

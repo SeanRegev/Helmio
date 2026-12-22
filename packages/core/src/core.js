@@ -22,6 +22,7 @@ const { Delegate, DEFAULT_MAX, CREATE, describe, friendlyPrompt } = require('./d
 const { AgentTerminal, Scrollback } = require('./terminal');
 const { baseCommand, claudeArgs, spawnSpec, splitCommand } = require('./command');
 const { crewArgs } = require('./crew');
+const { Sleep } = require('./sleep');
 const { ToolStates } = require('./orchestrate/tool-state');
 const { PICKS } = require('./orchestrate/choose');
 const { codexArgs, codexCommand } = require('./codex');
@@ -215,6 +216,7 @@ class Core extends EventEmitter {
     this.review = new Review(this);
     this.loadout = new Loadout(this);
     this.delegate = new Delegate(this); // agents that start agents
+    this.sleep = new Sleep(this); // idle agents give their memory back
     this.toolState = new ToolStates(this); // can Claude and Codex be started (orchestrate/choose.js)
     /** @type {Map<string, NodeJS.Timeout>} pending screen reads for status.prompt */
     this.promptTimers = new Map();
@@ -357,6 +359,7 @@ class Core extends EventEmitter {
     }
     try { this.tasks.onHook(id, event, payload); } catch { /* v5 (track B): tasks never break status */ }
     try { this.delegate.onHook(id, event, payload); } catch { /* nor does this */ }
+    this.sleep.onHook(id, event, payload);
     try { this.review.onHook(id, event, payload); } catch { /* v5 (track C): the review gate never breaks status */ }
     this.update(id, (s, r) => {
       const out = this.applyHook(id, s, r, event, payload, ctx);
@@ -427,7 +430,7 @@ class Core extends EventEmitter {
         if (s.state !== 'idle' && now - (out ? out.last : r.launchAt) > CUSTOM_QUIET_MS) this.update(id, (st) => ({ status: withState(st, 'idle', {}, now) }));
         continue;
       }
-      if (agent && agent.provider === 'codex' && !r.hookSinceLaunch && (r.stuck || s.state === 'starting' && !agent.prompt)
+      if (agent && agent.provider === 'codex' && !r.hookSinceLaunch && (r.stuck || s.state === 'starting' && (!agent.prompt || this.sleep.waking.has(id)))
         && codexReady(term.screenText())) {
         // Codex sends its first hook with the first prompt: until then its input line says it is ready.
         this.update(id, (st, rt) => ({ status: withState(st, 'idle', {}, now), rt: { ...rt, stuck: false } }));
@@ -451,6 +454,7 @@ class Core extends EventEmitter {
         }
       }
     }
+    this.sleep.tick(now);
   }
 
   // ---- the permission prompt on screen (status.prompt) -------------------------------------
@@ -916,6 +920,7 @@ class Core extends EventEmitter {
     // Main starts with our ready-made subagents.
     const crew = !codex && !custom && agent.role && agent.role.id === 'main' ? crewArgs(this.spaces.get(agent.spaceId), this.uiSettings()) : [];
     const now = Date.now();
+    this.sleep.onLaunch(agent.id);
     this.userStopped.delete(agent.id);
     this.update(agent.id, (s, rt) => ({
       status: withState(s, 'starting', { tool: '', detail: '' }, now),
@@ -1128,7 +1133,8 @@ class Core extends EventEmitter {
     if (gone) try { this.loadout.onSpaceIdle(gone.spaceId); } catch { /* best effort */ }
   }
 
-  agentsStop(params) {
+  /** @param {any} params @param {string} [detail] why it stopped, when it was not the user (sleep.js) */
+  agentsStop(params, detail = '') {
     const agent = this.getAgent(params && params.id);
     const term = this.terms.get(agent.id);
     this.userStopped.add(agent.id);
@@ -1139,14 +1145,19 @@ class Core extends EventEmitter {
         setTimeout(() => { if (term.running) try { process.kill(term.pid, 'SIGKILL'); } catch { /* gone */ } }, 3000).unref();
       }
     }
-    this.update(agent.id, (s) => (s.state === 'stopped' || s.state === 'exited' && !(term && term.running) ? null
-      : { status: withState(s, 'stopped', { tool: '' }) }));
+    const slept = this.sleep.isSleeping(agent.id);
+    this.sleep.forget(agent.id);
+    this.update(agent.id, (s) => (s.state === 'stopped' && !slept || s.state === 'exited' && !(term && term.running) ? null
+      : { status: withState(s, 'stopped', { tool: '', ...(slept || detail ? { detail } : {}) }) }));
     return true;
   }
 
   agentsResume(params) {
     const agent = this.getAgent(params && params.id);
-    if (this.isRunning(agent.id)) return true;
+    if (this.isRunning(agent.id)) {
+      if (this.sleep.isSleeping(agent.id)) this.restartPending.add(agent.id); // its process is just ending
+      return true;
+    }
     this.launch(agent, { resume: true });
     return true;
   }
@@ -1172,6 +1183,7 @@ class Core extends EventEmitter {
     this.waiting.delete(agent.id);
     this.scrollbacks.delete(agent.id);
     this.sizes.delete(agent.id);
+    this.sleep.onRemove(agent.id);
     const promoted = [...new Set([...this.fixRoles(), ...this.delegate.onAgentRemoved(agent.id)])];
     this.store.saveNow();
     try { this.activity.onRemove(agent.id); } catch { /* best effort */ }
@@ -1186,13 +1198,21 @@ class Core extends EventEmitter {
 
   agentsInput(params) {
     if (!params || typeof params.data !== 'string') throw new RpcError(ERRORS.BAD_REQUEST, 'data must be a string');
-    this.runningTerm(params.id).write(params.data);
+    this.getAgent(params.id);
+    if (this.sleep.input(params.id, params.data)) return true;
+    const term = this.runningTerm(params.id);
+    this.sleep.onKeys(params.id, params.data);
+    term.write(params.data);
     return true;
   }
 
   agentsSend(params) {
     if (!params || typeof params.text !== 'string') throw new RpcError(ERRORS.BAD_REQUEST, 'text must be a string');
-    this.runningTerm(params.id).send(params.text);
+    this.getAgent(params.id);
+    if (this.sleep.send(params.id, params.text)) return true;
+    const term = this.runningTerm(params.id);
+    this.sleep.onKeys(params.id, `${params.text}\r`);
+    term.send(params.text);
     return true;
   }
 

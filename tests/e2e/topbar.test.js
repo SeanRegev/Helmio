@@ -105,6 +105,8 @@ function assertNoOverlap(r, what) {
 
 test('top bar: no overlap at 1024 px with 10 tabs, with and without the needs-you pill; tabs scroll sideways', { timeout: 120000 }, async (t) => {
   const { app, mock } = await boot({ many: 10, size: '1024x768' }, t);
+  // macOS keeps the window at its minimum (1100): emulate the width there, so the layout is still checked at 1024.
+  if (process.platform === 'darwin') await app.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
   assert.equal(await app.evaluate('innerWidth'), 1024);
   await openTabs(app, 10, 'big-project');
 
@@ -143,7 +145,7 @@ test('pages and layouts: icon buttons with names for screen readers; Agents retu
   assert.deepEqual(await app.evaluate(`[...document.querySelectorAll('.page-label')].filter((l) => l.scrollWidth > l.clientWidth + 1 || l.getBoundingClientRect().right > document.getElementById('page-nav').getBoundingClientRect().right).map((l) => l.textContent)`), [], 'no name is cut');
   assert.deepEqual(p.filter((/** @type {any} */ i) => i.current === 'page').map((/** @type {any} */ i) => i.id), ['agents']);
   assert.match(p[1].name, /^Inbox, \d need you$/);
-  assert.match(p[2].title, /^Tasks \((Ctrl|Cmd)\+Shift\+K\)$/);
+  assert.match(p[2].title, process.platform === 'darwin' ? /^Tasks \(⌘\+Shift\+K\)$/ : /^Tasks \(Ctrl\+Shift\+K\)$/);
   assert.equal(await app.evaluate(`!!document.querySelector('#page-inbox .page-dot')`), true);
 
   const layouts = await app.evaluate(`[...document.querySelectorAll('#layout-switch .layout-btn')].map((b) => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])`);

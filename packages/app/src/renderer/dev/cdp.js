@@ -121,11 +121,13 @@ async function launchApp(o = {}) {
   const insertText = (text) => send('Input.insertText', { text });
 
   /**
-   * A real key press through the browser input pipeline.
+   * A real key press through the browser input pipeline. `ctrl` is the app's modifier: Cmd on macOS.
    * @param {string} key e.g. 'Enter', 'c', 'Tab', '\\'
    * @param {{ctrl?:boolean, shift?:boolean, alt?:boolean, meta?:boolean, code?:string, keyCode?:number}} [mods]
    */
   async function press(key, mods = {}) {
+    // The app's shortcuts use Cmd on macOS. Ctrl+C (interrupt) and Ctrl+Tab are Ctrl there too.
+    if (process.platform === 'darwin' && mods.ctrl && !['c', 'Tab'].includes(key)) mods = { ...mods, ctrl: false, meta: true };
     const modifiers = (mods.alt ? 1 : 0) | (mods.ctrl ? 2 : 0) | (mods.meta ? 4 : 0) | (mods.shift ? 8 : 0);
     const named = /** @type {Record<string, [string, number, string?]>} */ ({
       Enter: ['Enter', 13, '\r'], Tab: ['Tab', 9], Escape: ['Escape', 27], Backspace: ['Backspace', 8], '\\': ['Backslash', 220, '\\'],

@@ -15,6 +15,8 @@ const DEFAULT_FONT = '"Cascadia Mono", "Cascadia Code", Consolas, "DejaVu Sans M
 
 const THEMES = Object.freeze(['dark', 'light', 'system']);
 const NOTIFICATIONS = Object.freeze(['all', 'needs_you', 'off']);
+/** Minutes an agent is done before it sleeps; 0 = never (core/sleep.js). */
+const SLEEP_MINUTES = Object.freeze([0, 10, 30, 60]);
 const ADVISORS = Object.freeze(['opus', 'sonnet', 'off']);
 
 const DEFAULTS = Object.freeze({
@@ -29,6 +31,9 @@ const DEFAULTS = Object.freeze({
   advisor: 'opus',
   // Once a day the core asks CodeBurn for optimization suggestions and the app shows them in a pop-up (core/codeburn.js).
   showCodeburnSuggestions: true,
+  // Idle agents give their memory back after this many minutes, except the ones in keepAwake (agent ids).
+  sleepMinutes: 0,
+  keepAwake: Object.freeze([]),
   // Which tools the user has (renderer/components/tools.js); null until they, or the first check, marked them.
   openAlexKey: '',
   tools: null,
@@ -41,7 +46,7 @@ const DEFAULTS = Object.freeze({
  * when given, so a bad patch value keeps the value that was set before).
  * @param {any} input
  * @param {Record<string, any>} [base]
- * @returns {{theme:'dark'|'light'|'system', terminalFontSize:number, terminalFontFamily:string, notifications:'all'|'needs_you'|'off', sound:boolean, useSubscription:boolean, advisor:'opus'|'sonnet'|'off', showCodeburnSuggestions:boolean, openAlexKey:string, tools:{claude:boolean, codex:boolean, custom:boolean}|null, customTools:{id:string, name:string, command:string}[]}}
+ * @returns {{theme:'dark'|'light'|'system', terminalFontSize:number, terminalFontFamily:string, notifications:'all'|'needs_you'|'off', sound:boolean, useSubscription:boolean, advisor:'opus'|'sonnet'|'off', showCodeburnSuggestions:boolean, openAlexKey:string, sleepMinutes:number, keepAwake:string[], tools:{claude:boolean, codex:boolean, custom:boolean}|null, customTools:{id:string, name:string, command:string}[]}}
  */
 function validateSettings(input, base = DEFAULTS) {
   const src = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
@@ -62,7 +67,9 @@ function validateSettings(input, base = DEFAULTS) {
   const advisor = ADVISORS.includes(src.advisor) ? src.advisor : fb.advisor;
   const showCodeburnSuggestions = typeof src.showCodeburnSuggestions === 'boolean' ? src.showCodeburnSuggestions : fb.showCodeburnSuggestions;
   const openAlexKey = typeof src.openAlexKey === 'string' ? src.openAlexKey.trim().slice(0, 256) : fb.openAlexKey;
-  return { openAlexKey, theme, terminalFontSize: size, terminalFontFamily: family, notifications, sound, useSubscription, advisor, showCodeburnSuggestions, tools: validTools(src.tools, fb.tools), customTools: validCustomTools(src.customTools, fb.customTools) };
+  const sleepMinutes = SLEEP_MINUTES.includes(src.sleepMinutes) ? src.sleepMinutes : fb.sleepMinutes;
+  const keepAwake = Array.isArray(src.keepAwake) ? [...new Set(src.keepAwake.filter((/** @type {any} */ x) => typeof x === 'string' && x))].slice(-500) : [...fb.keepAwake];
+  return { openAlexKey, theme, terminalFontSize: size, terminalFontFamily: family, notifications, sound, useSubscription, advisor, showCodeburnSuggestions, sleepMinutes, keepAwake, tools: validTools(src.tools, fb.tools), customTools: validCustomTools(src.customTools, fb.customTools) };
 }
 
 /** @param {any} v @param {any} before */

@@ -411,7 +411,7 @@ class Delegate {
   async list_agents(me) {
     const rows = [...this.core.agents.values()].filter((a) => a.createdBy === me.id).map((a) => {
       const l = this.look(a.id);
-      return `- ${a.id}: "${a.name}", ${a.provider === 'codex' ? 'Codex' : 'Claude'}, ${l.done ? (l.state === 'idle' ? 'finished' : l.state) : l.state === 'needs_you' ? 'waiting for the user' : 'working'}${a.branch ? `, branch ${a.branch}` : ''}`;
+      return `- ${a.id}: "${a.name}", ${a.provider === 'codex' ? 'Codex' : 'Claude'}, ${l.done ? (l.state === 'idle' || this.core.sleep.isSleeping(a.id) ? 'finished' : l.state) : l.state === 'needs_you' ? 'waiting for the user' : 'working'}${a.branch ? `, branch ${a.branch}` : ''}`;
     });
     return rows.length ? rows.join('\n') : 'You have not started any agents.';
   }
