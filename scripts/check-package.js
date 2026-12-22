@@ -152,7 +152,7 @@ function probe(exe, unpacked) {
   const res = spawnSync(exe, [probeFile], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     encoding: 'utf8',
-    timeout: 60000,
+    timeout: 180000, // the first start of the Intel app on Apple silicon is translated by Rosetta: 34 to over 60 s on CI
   });
   const output = `${res.stdout || ''}${res.stderr || ''}`.trim();
   console.log(output.split(/\r?\n/).map((l) => `  probe> ${l}`).join('\n'));

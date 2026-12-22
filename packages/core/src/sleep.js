@@ -182,6 +182,9 @@ class Sleep {
     return Number.isFinite(m) && m > 0 ? m * 60_000 : 0;
   }
 
+  /** Tests, with their short sleep time, also ask again sooner. */
+  recheckMs() { return Number(this.core.env.CC_SLEEP_MS) > 0 ? 1000 : RECHECK_MS; }
+
   /** Core.tick. @param {number} now */
   tick(now) {
     if (now - this.lastCheck < Math.min(CHECK_MS, Number(this.core.env.CC_SLEEP_MS) || CHECK_MS)) return;
@@ -244,9 +247,9 @@ class Sleep {
       const r = core.rt.get(id);
       let remote = true;
       try { remote = remoteControlOnDisk(core.env, r.transcriptPath, r.launchAt); } catch { /* cannot tell */ }
-      if (remote) { l.checkAt = Date.now() + RECHECK_MS; return; }
+      if (remote) { l.checkAt = Date.now() + this.recheckMs(); return; }
     } else {
-      l.checkAt = Date.now() + RECHECK_MS;
+      l.checkAt = Date.now() + this.recheckMs();
       this.checking.add(id);
       let procs = null;
       try { procs = await this.descendants(term.pid); } finally { this.checking.delete(id); }
