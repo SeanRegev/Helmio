@@ -1,10 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
 - **Helmio for Mac.** Disk images for Apple silicon and Intel, macOS 11 or newer. Helmio finds `claude` and `codex` the way your
   Terminal does, and offers to move itself to Applications when it is opened from the disk image. The app is not notarized by
   Apple yet, so the first start needs **Open Anyway** (see the README). `Ctrl+Tab` switches tabs on a Mac.
+- **Idle agents can sleep.** With **Put idle agents to sleep** on in Settings (it is off at first), a Claude or Codex agent that
+  has been done for 10, 30 or 60 minutes gives its memory back. Type in it, send it a message or press **Wake**, and the same
+  conversation goes on. An agent that needs you, runs something in the background, has unsent text or uses Remote Control stays
+  awake, and so does any agent Helmio is not sure about. **Keep awake** in an agent's right-click menu leaves it out.
+- **Less memory.** Only the terminals on screen and the last two you used stay open in the window; the others open again when
+  you click their tab. The background service starts with a smaller heap.
 
 ## 0.9.0
 

@@ -12,11 +12,11 @@ import { roleOf, isMain } from '../roles.js';
 import { updateInfo } from '../components/update-banner.js';
 
 /**
- * @typedef {{theme:'dark'|'light'|'system', terminalFontSize:number, terminalFontFamily:string, notifications:'all'|'needs_you'|'off', sound:boolean, useSubscription:boolean, advisor:'opus'|'sonnet'|'off', showCodeburnSuggestions:boolean, tools:{claude:boolean, codex:boolean, custom:boolean}|null, customTools:{id:string, name:string, command:string}[]}} UiSettings
+ * @typedef {{theme:'dark'|'light'|'system', terminalFontSize:number, terminalFontFamily:string, notifications:'all'|'needs_you'|'off', sound:boolean, useSubscription:boolean, advisor:'opus'|'sonnet'|'off', showCodeburnSuggestions:boolean, sleepMinutes:number, keepAwake:string[], tools:{claude:boolean, codex:boolean, custom:boolean}|null, customTools:{id:string, name:string, command:string}[]}} UiSettings
  */
 
 /** @type {UiSettings} */
-const DEFAULTS = { theme: 'dark', terminalFontSize: 13, terminalFontFamily: TERMINAL_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, tools: null, customTools: [] };
+const DEFAULTS = { theme: 'dark', terminalFontSize: 13, terminalFontFamily: TERMINAL_FONT, notifications: 'all', sound: true, useSubscription: true, advisor: 'opus', showCodeburnSuggestions: true, sleepMinutes: 0, keepAwake: [], tools: null, customTools: [] };
 /** @type {UiSettings} */
 let current = { ...DEFAULTS };
 let subscribed = false;
@@ -239,6 +239,11 @@ export function openSettingsDialog(ctx) {
   const theme = segmented('theme', [['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], s0.theme);
   const notif = segmented('notifications', [['all', 'All'], ['needs_you', 'Only when an agent needs me'], ['off', 'Off']], s0.notifications);
   const advisor = segmented('advisor', [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['off', 'Off']], s0.advisor);
+  const sleep = segmented('sleep', [['0', 'Never'], ['10', 'After 10 min'], ['30', 'After 30 min'], ['60', 'After 1 hour']], String(s0.sleepMinutes));
+  sleep.addEventListener('click', (e) => {
+    const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('.seg'));
+    if (b && b.dataset.value) change({ sleepMinutes: Number(b.dataset.value) });
+  });
   for (const [seg, key] of /** @type {Array<[HTMLElement, 'theme'|'notifications'|'advisor']>} */ ([[theme, 'theme'], [notif, 'notifications'], [advisor, 'advisor']])) {
     seg.addEventListener('click', (e) => {
       const b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('.seg'));
@@ -290,6 +295,8 @@ export function openSettingsDialog(ctx) {
         preview),
       h('section', { class: 'set-section' }, h('h3', { class: 'set-title' }, 'Notifications'), notif,
         h('label', { class: 'check' }, sound, h('span', null, 'Play a sound with notifications'))),
+      h('section', { class: 'set-section', id: 'set-sleep' }, h('h3', { class: 'set-title' }, 'Put idle agents to sleep'), sleep,
+        h('div', { class: 'hint' }, 'A Claude or Codex agent that has been done this long gives its memory back. Type in it to continue the same conversation. An agent that needs you, works in the background or uses Remote Control stays awake.')),
       h('section', { class: 'set-section' }, h('h3', { class: 'set-title' }, 'Tools'),
         h('div', { class: 'quit-row' }, h('button', { type: 'button', class: 'btn', id: 'set-tools', onclick: () => { closeModal(); ctx.setView('tools'); } }, 'Open Tools'),
           h('span', { class: 'hint' }, 'Mark the tools you have, see if they are ready, and add your own.'))),
