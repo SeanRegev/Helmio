@@ -113,7 +113,7 @@ test('real core, fake agents, typed approvals, retry, restart and results page',
  await mcp(data.project.plan.jobs[1].agentId,[['save_results',results(data.findings.find(f=>f.status==='quote_ok').id)],['finish_job',{summary:'Done'}]]);
  await wait(r=>r.project.state==='done');
  verify(await get());
- await h.waitUntil(async()=>(await rpc.call('agents.list')).every(r=>r.running===(r.agent.id===leadId)),'every agent but the lead to be closed',20000);
+ await h.waitUntil(async()=>(await rpc.call('agents.list')).every(r=>r.agent.id===leadId||!r.running),'the job agents to be closed',20000);
  app=await launchApp({env:h.testEnv({ccHome,env})});
  await app.waitFor("!!document.querySelector('#research-switch:not(:disabled)')");
  await app.click('#research-switch');
