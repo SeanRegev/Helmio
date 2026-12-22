@@ -112,7 +112,9 @@ test('attach replays scrollback, then output flows only to attached clients unti
   await core.client.call('agents.detach', { id: agent.id });
   const count = mine.length;
   await core.client.call('agents.send', { id: agent.id, text: 'pong' });
-  await waitFor(async () => (await other.call('agents.attach', { id: agent.id })).replay.includes('GOT: pong'), { what: 'pong in replay' });
+  let seen = '';
+  await waitFor(async () => (seen = (await other.call('agents.attach', { id: agent.id })).replay).includes('GOT: pong'), { what: 'pong in replay' })
+    .catch((e) => { throw new Error(`${e.message}; the agent printed: ${JSON.stringify(seen.slice(-300))}`); });
   await core.client.call('agents.list');
   assert.equal(mine.length, count);
 });
