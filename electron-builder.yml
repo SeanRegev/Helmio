@@ -25,6 +25,9 @@ files:
   - "!**/*.{pdb,ilk,iobj,ipdb,map}"
   - "!**/node_modules/nan/**"
 
+# macOS only: node-pty's helper and the signature.
+afterPack: scripts/after-pack.js
+
 asar: true
 # The core runs as a separate process (the app's own exe with ELECTRON_RUN_AS_NODE=1) and is
 # started from disk, so the core, the shared contract and every runtime dependency the core
@@ -39,7 +42,7 @@ asarUnpack:
   - node_modules/@xterm/headless/**
 
 # No native rebuild: node-pty 1.1 is a Node-API addon, so one binary loads in Node and in
-# Electron. On Windows it ships prebuilt binaries (prebuilds/win32-x64), so nothing is compiled;
+# Electron. On Windows and macOS it ships prebuilt binaries (prebuilds/<platform>-<arch>), so nothing is compiled;
 # rebuilding from source would only reintroduce the MSVC/node-gyp toolchain problems.
 npmRebuild: false
 nodeGypRebuild: false
@@ -80,3 +83,12 @@ linux:
 mac:
   icon: build/icon.png
   category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # No Apple certificate yet: scripts/after-pack.js signs ad hoc instead.
+  identity: null
+
+dmg:
+  # Helmio-mac-arm64-<version>.dmg (Apple silicon) and Helmio-mac-x64-<version>.dmg (Intel)
+  artifactName: ${productName}-mac-${arch}-${version}.${ext}

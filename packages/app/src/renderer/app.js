@@ -6,7 +6,7 @@
 import { CoreClient } from './client.js';
 import { h, mount, icon, kbd } from './dom.js';
 import {
-  shortcutFor, cycleIndex, toggleSplit, showInPane, closeInLayout, stateLabel, describeActivity,
+  shortcutFor, cycleIndex, toggleSplit, showInPane, closeInLayout, statusLabel, isSleeping, terminalsToClose, describeActivity,
   formatTokens, modelLabel, sortAgents, spaceCounts, waitingCount } from './logic.js';
 import { TerminalView } from './terminal.js';
 import { renderSidebar } from './views/sidebar.js';
@@ -138,7 +138,7 @@ async function loadAll() {
     if (ui && S.spaces.some((s) => s.id === ui.currentSpace)) S.currentSpace = ui.currentSpace;
     if (ui && typeof ui.view === 'string' && VIEW_NAMES.includes(ui.view)) setView(ui.view, { quiet: true });
     const tabs = ui && Array.isArray(ui.tabs) ? ui.tabs.filter((/** @type {string} */ id) => (isSubTab(id) ? subTabKept(id) : S.entries.has(id))) : [];
-    for (const id of tabs) { if (isSubTab(id)) ensureSubView(id); else ensureView(id); }
+    for (const id of tabs) { if (isSubTab(id)) ensureSubView(id); else S.tabs.push(id); } // terminals open when shown (layoutPanes)
     if (ui && ui.layout && Array.isArray(ui.layout.panes)) {
       const panes = ui.layout.panes.slice(0, 2).map((/** @type {any} */ p) => (p && S.tabs.includes(p) ? p : null));
       S.layout = { panes: panes.length ? panes : [null], focused: Math.min(ui.layout.focused || 0, panes.length - 1) };
@@ -302,6 +302,20 @@ function ensureView(id, opts = {}) {
   return v;
 }
 
+/** Agents whose terminal was on screen, last one first. @type {string[]} */
+let recentTerminals = [];
+
+/** Close the terminals of tabs that have been away longest. The tab stays; showing it opens the terminal again. */
+function trimViews() {
+  const shown = new Set([...visibleIds(), ...[...S.views].filter(([, v]) => v.el.isConnected).map(([id]) => id)]);
+  recentTerminals = [...new Set([...visibleIds(), ...recentTerminals])].filter((id) => S.entries.has(id));
+  for (const id of terminalsToClose([...S.views.keys()], shown, recentTerminals)) {
+    const v = S.views.get(id);
+    if (v) v.dispose();
+    S.views.delete(id);
+  }
+}
+
 // ---------- M6 B: subagent tabs (id "sub:<agentId>/<subagentId>"); agent tabs never reach these ----------
 /** @type {Map<string, ReturnType<typeof createSubagentView>>} */
 const subViews = new Map();
@@ -383,7 +397,7 @@ function renderSubPaneChrome(i, id, closePane) {
 
 /** A view no longer shows this agent's terminal: detach it unless a tab or pane still uses it. @param {string} id */
 function releaseTerminal(id) {
-  if (S.tabs.includes(id) || S.layout.panes.includes(id)) return;
+  if (S.tabs.includes(id) || S.layout.panes.includes(id)) { trimViews(); return; }
   const v = S.views.get(id);
   if (!v) return;
   v.dispose();
@@ -487,7 +501,7 @@ function paneEl(i) {
   return paneEls[i];
 }
 
-/** Put each pane's terminal (or the empty state) in place. Terminals are moved, never rebuilt. */
+/** Put each pane's terminal (or the empty state) in place. Terminals are moved, and rebuilt only when trimViews closed them. */
 function layoutPanes() {
   // While a view (Grid, ...) is shown, its tiles may hold the TerminalView elements: don't take them
   // back. setView('terminals') calls layoutPanes() and moves every pane agent's element home.
@@ -499,7 +513,7 @@ function layoutPanes() {
     const p = paneEl(i);
     keep.push(p.root);
     const id = S.layout.panes[i];
-    const v = id ? S.views.get(id) : null;
+    const v = id && S.entries.has(id) ? ensureView(id) : null;
     const sv = id ? subViews.get(id) : null; // M6 B: a subagent's conversation
     if (v) {
       if (v.el.parentElement !== p.host) p.host.replaceChildren(v.el);
@@ -512,6 +526,7 @@ function layoutPanes() {
   // remove extra panes, and park terminals that are not on screen
   for (let i = n; i < paneEls.length; i++) paneEls[i].root.remove();
   for (const [id, v] of S.views) if (!S.layout.panes.includes(id) && v.el.isConnected) v.el.remove();
+  trimViews();
   const banner = workspace.querySelector('.conn-banner');
   workspace.replaceChildren(...(banner ? [banner] : []), ...keep);
   markFocus();
@@ -772,15 +787,15 @@ function renderPaneChrome(i, id) {
     approvalButtons(ctx, e),
     running
       ? h('button', { class: 'btn ghost small', title: e.agent.provider === 'custom' ? 'Stop this program' : `Stop the ${providerOf(e.agent).label} process (the chat is kept)`, onclick: () => rpc('agents.stop', { id: e.agent.id }) }, icon('stop'), 'Stop')
-      : h('button', { class: 'btn primary small', title: e.agent.provider === 'custom' ? 'Start this program again' : 'Resume this session', onclick: () => rpc('agents.resume', { id: e.agent.id }) }, icon('play'), 'Resume'),
+      : h('button', { class: 'btn primary small', title: e.agent.provider === 'custom' ? 'Start this program again' : 'Resume this session', onclick: () => rpc('agents.resume', { id: e.agent.id }) }, icon('play'), isSleeping(e.status) ? 'Wake' : 'Resume'),
     closePane);
 
   mount(p.sub, paneSubagentBar(ctx, e.agent.id)); // M4 track C
   const usage = (e.status && e.status.usage) || {};
   const mode = e.agent.mode === 'acceptEdits' ? 'Accept edits' : e.agent.mode === 'plan' ? 'Plan' : '';
   mount(p.foot,
-    h('span', { class: `state-chip st-${st}` }, h('span', { class: `dot st-${st}` }), stateLabel(st)),
-    h('span', { class: 'foot-activity', title: describeActivity(e.status) }, describeActivity(e.status).replace(/^Done · /, '')),
+    h('span', { class: `state-chip st-${st}` }, h('span', { class: `dot st-${st}` }), statusLabel(e.status)),
+    h('span', { class: 'foot-activity', title: describeActivity(e.status) }, describeActivity(e.status).replace(/^(Done|Sleeping) · /, '')),
     h('span', { class: 'grow' }),
     mode ? h('span', { class: 'foot-item mode' }, mode) : null,
     !hasContext(e.agent, usage) ? null : contextGauge(usage), // M4 track B; another tool's is shown once known

@@ -44,19 +44,19 @@ test('coreCommand: packaged uses Electron as Node and the unpacked entry; dev us
   const appRoot = path.join('C:', 'app', 'resources', 'app.asar');
   const packaged = L.coreCommand({ isPackaged: true, execPath: path.join('C:', 'app', 'Helmio.exe'), appRoot, resourcesPath: path.join('C:', 'app', 'resources'), env: { CC_HOME: 'h' } });
   assert.equal(packaged.command, path.join('C:', 'app', 'Helmio.exe'));
-  assert.deepEqual(packaged.args, [path.join('C:', 'app', 'resources', 'app.asar.unpacked', 'packages', 'core', 'src', 'index.js')]);
+  assert.deepEqual(packaged.args, [...L.CORE_FLAGS, path.join('C:', 'app', 'resources', 'app.asar.unpacked', 'packages', 'core', 'src', 'index.js')]);
   assert.equal(packaged.env.ELECTRON_RUN_AS_NODE, '1');
   assert.equal(packaged.env.CC_HOME, 'h');
-  assert.ok(!packaged.args[0].includes(`app.asar${path.sep}`));
+  assert.ok(!packaged.args[packaged.args.length - 1].includes(`app.asar${path.sep}`));
 
   const dev = L.coreCommand({ isPackaged: false, execPath: 'electron', appRoot: path.join('repo'), env: { ELECTRON_RUN_AS_NODE: '1' } });
   assert.equal(dev.command, process.platform === 'win32' ? 'node.exe' : 'node');
-  assert.deepEqual(dev.args, [path.join('repo', 'packages', 'core', 'src', 'index.js')]);
+  assert.deepEqual(dev.args, [...L.CORE_FLAGS, path.join('repo', 'packages', 'core', 'src', 'index.js')]);
   assert.equal(dev.env.ELECTRON_RUN_AS_NODE, undefined);
 
   const custom = L.coreCommand({ isPackaged: false, execPath: 'electron', appRoot: 'repo', env: { CC_CORE_NODE: 'my-node', CC_CORE_ENTRY: 'entry.js' } });
   assert.equal(custom.command, 'my-node');
-  assert.deepEqual(custom.args, ['entry.js']);
+  assert.deepEqual(custom.args, [...L.CORE_FLAGS, 'entry.js']);
   assert.equal(custom.env.CC_CORE_ENTRY, undefined);
 });
 

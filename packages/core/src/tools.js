@@ -7,6 +7,7 @@
 const { spawnSync } = require('child_process');
 const { which, splitCommand, baseCommand } = require('./command');
 const { codexCommand } = require('./codex');
+const { useShellPath } = require('./mac-path');
 const { runCommand, hasLoginKeys, gatewayInUse } = require('./login');
 
 /** @param {string[]} base @param {NodeJS.ProcessEnv} env */
@@ -46,7 +47,7 @@ async function checkTools(env, params = {}) {
 }
 
 // ---------- PATH ----------
-// A program keeps the PATH it was started with. Windows keeps the current one in the registry.
+// A program keeps the PATH it was started with. Windows keeps the current one in the registry; on macOS the shell knows.
 
 /** The value in `reg query <key> /v Path` output. @param {string} text */
 function parseRegPath(text) {
@@ -74,7 +75,9 @@ function addToPath(env, value) {
 
 /** @param {NodeJS.ProcessEnv} env */
 function refreshPath(env) {
-  if (process.platform !== 'win32' || env.CC_NO_SYSTEM_PATH) return;
+  if (env.CC_NO_SYSTEM_PATH) return;
+  if (process.platform === 'darwin') { useShellPath(env); return; }
+  if (process.platform !== 'win32') return;
   for (const key of ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment']) {
     const r = spawnSync('reg.exe', ['query', key, '/v', 'Path'], { encoding: 'utf8', env, windowsHide: true, timeout: 5000 });
     if (r.status === 0) addToPath(env, expandVars(parseRegPath(r.stdout), env));

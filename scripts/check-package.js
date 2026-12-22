@@ -2,7 +2,8 @@
 // @ts-check
 // Checks a packaged app produced by electron-builder (dist/win-unpacked, dist/linux-unpacked, ...).
 //
-//   node scripts/check-package.js [unpackedDir] [--no-probe]
+//   node scripts/check-package.js [unpackedDir] [--no-probe] [--arch=x64]
+//     --arch: the app's processor when it is not this computer's (the Intel app on an Apple-silicon Mac)
 //
 // 1. Layout: app.asar holds package.json + the main entry; the core, the shared contract, ws and
 //    node-pty (with its native binaries and Windows helpers) are in app.asar.unpacked.
@@ -14,6 +15,8 @@
 //      shell like Claude Code runs hooks, with a JSON payload on stdin, and checks the payload
 //      reaches a local HTTP server. On Windows the exe is a GUI-subsystem program started from a
 //      .cmd file: this is the path every hook takes in the installed app.
+//    - Start (macOS): opens the app with the bare environment Finder gives it, and checks that its core comes up
+//      and finds a `claude` that only the user's shell knows.
 //    - Status line (M4): the same for the status-line relay: it posts the snapshot and prints the
 //      user's own line (or the default), nothing else.
 // Exits 1 with a clear list of problems on failure.
@@ -27,6 +30,7 @@ const { spawn, spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
 const noProbe = args.includes('--no-probe');
+const arch = (args.find((a) => a.startsWith('--arch=')) || `--arch=${process.arch}`).slice('--arch='.length);
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
 function findUnpackedDir() {
@@ -93,21 +97,27 @@ async function main() {
   expectFile(path.join(ptyDir, 'lib', 'index.js'), 'unpacked node-pty/lib/index.js');
   // node-pty loads its binaries from build/Release (compiled at install) or, failing that, from
   // prebuilds/<platform>-<arch> (shipped in the package; what Windows uses).
-  const nativeDirs = [path.join(ptyDir, 'build', 'Release'), path.join(ptyDir, 'prebuilds', `${process.platform}-${process.arch}`)];
+  const nativeDirs = [path.join(ptyDir, 'build', 'Release'), path.join(ptyDir, 'prebuilds', `${process.platform}-${arch}`)];
   const natives = process.platform === 'win32'
     ? ['conpty.node', 'conpty_console_list.node', 'winpty-agent.exe', 'winpty.dll']
-    : ['pty.node'];
+    : process.platform === 'darwin' ? ['pty.node', 'spawn-helper'] : ['pty.node'];
   for (const f of natives) {
     const found = nativeDirs.map((d) => path.join(d, f)).find((p) => fs.existsSync(p));
     if (found) ok(`unpacked node-pty ${path.relative(ptyDir, found)}`);
-    else problems.push(`unpacked node-pty ${f} is missing (looked in build/Release and prebuilds/${process.platform}-${process.arch})`);
+    else problems.push(`unpacked node-pty ${f} is missing (looked in build/Release and prebuilds/${process.platform}-${arch})`);
   }
   expectFile(path.join(unpacked, 'node_modules', 'ws', 'index.js'), 'unpacked ws');
+  if (process.platform === 'darwin') {
+    const r = spawnSync('codesign', ['--verify', '--deep', '--strict', path.dirname(dir)], { encoding: 'utf8' });
+    if (r.status === 0) ok('the signature is intact (macOS calls the app damaged otherwise)');
+    else problems.push(`codesign --verify failed: ${(r.stderr || String(r.error)).trim()}`);
+  }
 
   if (!noProbe && problems.length === 0) {
     probe(exe, unpacked);
     await probeHook(exe, unpacked);
     await probeStatusLine(exe, unpacked);
+    if (process.platform === 'darwin') await probeMacStart(exe);
   }
 
 }
@@ -142,7 +152,7 @@ function probe(exe, unpacked) {
   const res = spawnSync(exe, [probeFile], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
     encoding: 'utf8',
-    timeout: 60000,
+    timeout: 180000, // the first start of the Intel app on Apple silicon is translated by Rosetta: 34 to over 60 s on CI
   });
   const output = `${res.stdout || ''}${res.stderr || ''}`.trim();
   console.log(output.split(/\r?\n/).map((l) => `  probe> ${l}`).join('\n'));
@@ -243,6 +253,40 @@ async function probeStatusLine(exe, unpacked) {
     ok('status-line launcher runs the packaged relay: posts the snapshot, prints the user\'s line, else the default');
   } else {
     problems.push(`status-line probe failed: user ${JSON.stringify(user).slice(0, 300)}, default ${JSON.stringify(plain).slice(0, 300)}, posted ${bodies.length}`);
+  }
+}
+
+/** @param {string} exe */
+async function probeMacStart(exe) {
+  const { connectRpc, waitForCoreJson } = require(path.join(ROOT, 'tests', 'e2e', 'helpers.js'));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-pkg-start-')));
+  const bin = path.join(tmp, 'only-in-shell');
+  const home = path.join(tmp, 'cc-home');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(home);
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho \'{"loggedIn":true}\'\n', { mode: 0o755 });
+  const shell = path.join(tmp, 'shell'); // called as: shell -i -l -c <command>
+  fs.writeFileSync(shell, `#!/bin/sh\nPATH="${bin}:$PATH" exec /bin/sh -c "$4"\n`, { mode: 0o755 });
+  const app = spawn(exe, [], {
+    env: { HOME: tmp, TMPDIR: os.tmpdir(), USER: os.userInfo().username, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', SHELL: shell, CC_HOME: home, CC_DISABLE_GPU: '1' },
+    stdio: 'ignore',
+  });
+  try {
+    const info = await waitForCoreJson(home, { timeoutMs: 60000 });
+    const rpc = await connectRpc(info);
+    const tools = await rpc.call('tools.check', {}, 30000);
+    if (tools.claude.installed && tools.claude.signedIn) ok('the app starts like from Finder, and its core finds claude through the shell');
+    else problems.push(`the core did not find claude through the shell: ${JSON.stringify(tools)}`);
+    await rpc.call('core.shutdown').catch(() => { /* it closes the connection */ });
+    rpc.close();
+  } catch (e) {
+    let log = '';
+    try { log = fs.readFileSync(path.join(home, 'core.log'), 'utf8').slice(-2000); } catch { /* none */ }
+    problems.push(`the app did not start like from Finder: ${/** @type {Error} */ (e).message}\n${log}`);
+  } finally {
+    app.kill();
+    await new Promise((r) => setTimeout(r, 2000));
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* the app is still closing */ }
   }
 }
 

@@ -21,6 +21,7 @@ const dashboardWindow = require('./dashboard-window.js');
 const settings = require('./settings.js');
 const updates = require('./updates.js'); // M5 D: update notice
 const trash = require('./trash.js');
+const macInstall = require('./mac-install.js');
 
 if (process.env.CC_DISABLE_GPU === '1') app.disableHardwareAcceleration();
 // A custom CC_HOME (tests, side-by-side dev) gets its own Electron profile and single-instance lock.
@@ -151,10 +152,11 @@ if (!app.requestSingleInstanceLock()) {
   if (process.platform === 'win32') app.setAppUserModelId('dev.ccdashboard.app');
 
   app.whenReady().then(() => {
+    if (macInstall.offerMove({ app, dialog })) return;
     // Windows/Linux: no menu, so Ctrl+W / Ctrl+R … reach the renderer's shortcuts and the terminal.
-    // macOS keeps a minimal menu for Quit and the edit commands.
+    // macOS keeps a minimal menu for Quit, the edit commands and the window (minimize, zoom).
     if (process.platform === 'darwin') {
-      Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]));
+      Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
     } else {
       Menu.setApplicationMenu(null);
     }
